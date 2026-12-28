@@ -95,6 +95,18 @@ public final class KilnService {
                     r.diagnostics.add("mxc-version: " + container.rawVersion() + " schema=" + container.schema());
                     r.assets.put("chunks", container.chunksInOrder().size());
                 }
+                var adapter = new MxcModelAdapter();
+                var req = new ImportRequest(singleSource(input, bytes), FormatHint.YSM_V3, policy, budget, token);
+                try (ImportResult result = adapter.importModel(req)) {
+                    fillGenericImportStats(r, result);
+                    if (!result.models().isEmpty()) {
+                        var scene = KilnJsonBridge.extractScene(result.models().get(0).asset().document());
+                        if (scene.animationCount() > 0) r.assets.put("animations", scene.animationCount());
+                        if (scene.controllerCount() > 0) r.assets.put("controllers", scene.controllerCount());
+                    }
+                } catch (Exception ex) {
+                    r.diagnostics.add("mxc-inspect-note: " + ex.getMessage());
+                }
                 r.diagnostics.add("mxc is one-way only (export to unencrypted YSM zip or Blockbench .bbmodel; .bbmodel -> .mxc is intentionally unsupported)");
             }
             case BBMODEL -> {
@@ -570,16 +582,63 @@ public final class KilnService {
                 for (ResourceKey key : catalog.entries()) {
                     try (var in = catalog.open(key)) {
                         byte[] data = in.readAllBytes();
-                        String rel = "textures/" + sanitizeFileName(key.path().replace('/', '_'));
+                        String name = sanitizeFileName(key.path().replace('/', '_'));
+                        String ext = KilnJsonBridge.detectImageExt(data, null);
+                        if (!name.toLowerCase(Locale.ROOT).endsWith(ext)
+                                && !name.toLowerCase(Locale.ROOT).endsWith(".png")
+                                && !name.toLowerCase(Locale.ROOT).endsWith(".webp")
+                                && !name.toLowerCase(Locale.ROOT).endsWith(".jpg")
+                                && !name.toLowerCase(Locale.ROOT).endsWith(".avif")) {
+                            name += ext;
+                        }
+                        String rel = "textures/" + name;
                         files.put(rel, data);
                         texPaths.add(rel);
                     }
                 }
             }
+            if (!texPaths.isEmpty()) r.assets.put("textures", texPaths.size());
+
+            // Extract MXC animations, controllers, and archival settings/user_functions metadata
+            Map<String, String> animMap = new LinkedHashMap<>();
+            List<String> ctrlPaths = new ArrayList<>();
+            JsonObject flatAnimations = null;
+            if (!result.models().isEmpty()) {
+                ModelDocument firstDoc = result.models().get(0).asset().document();
+                KilnJsonBridge.ExtractedScene scene = KilnJsonBridge.extractScene(firstDoc);
+                flatAnimations = scene.flatAnimations();
+                for (var e : scene.animationFiles().entrySet()) {
+                    String safeSet = sanitizeFileName(e.getKey());
+                    String rel = "animations/" + safeSet + ".animation.json";
+                    KilnYsmWriter.putUtf8(files, rel, KilnReport.GSON.toJson(e.getValue()));
+                    animMap.put(safeSet, rel);
+                }
+                for (var e : scene.controllerFiles().entrySet()) {
+                    String safeSet = sanitizeFileName(e.getKey());
+                    String rel = "controller/" + safeSet + ".json";
+                    KilnYsmWriter.putUtf8(files, rel, KilnReport.GSON.toJson(e.getValue()));
+                    ctrlPaths.add(rel);
+                }
+                if (scene.animationCount() > 0) r.assets.put("animations", scene.animationCount());
+                if (scene.controllerCount() > 0) r.assets.put("controllers", scene.controllerCount());
+
+                JsonObject mxcMeta = new JsonObject();
+                if (firstDoc.metadata().get("settings") != null) {
+                    mxcMeta.add("settings", KilnJsonBridge.toGson(firstDoc.metadata().get("settings")));
+                }
+                if (firstDoc.metadata().get("user_functions") != null) {
+                    mxcMeta.add("user_functions", KilnJsonBridge.toGson(firstDoc.metadata().get("user_functions")));
+                }
+                if (mxcMeta.size() > 0) {
+                    KilnYsmWriter.putUtf8(files, "_kiln/mxc-metadata.json", KilnReport.GSON.toJson(mxcMeta));
+                }
+            }
+
             if (!noRestore) {
                 String primaryTexName = texPaths.isEmpty() ? null : Path.of(texPaths.get(0)).getFileName().toString();
                 byte[] primaryTexBytes = texPaths.isEmpty() ? null : files.get(texPaths.get(0));
                 String mainModelPath = null;
+                boolean first = true;
                 for (ImportResult.Model model : result.models()) {
                     ModelDocument doc = model.asset().document();
                     var restored = KilnRestore.restore(model.key(), doc);
@@ -589,18 +648,19 @@ public final class KilnService {
                     if (target == KilnOptions.Target.BBMODEL) {
                         KilnYsmWriter.putUtf8(files, "models/" + safe + ".bbmodel",
                                 KilnBbmodelWriter.toBbmodelJson(baseName + "_" + safe, restored, doc.bindPose(),
-                                        primaryTexName, primaryTexBytes));
+                                        primaryTexName, primaryTexBytes, first ? flatAnimations : null));
                     } else {
                         String geoPath = "models/" + safe + ".json";
                         KilnYsmWriter.putUtf8(files, geoPath,
                                 KilnBedrockWriter.toGeoJson("geometry." + KilnBbmodelWriter.sanitizeId(baseName), restored, doc.bindPose()));
                         if (mainModelPath == null) mainModelPath = geoPath;
                     }
+                    first = false;
                 }
                 if (target == KilnOptions.Target.YSM_ZIP || target == KilnOptions.Target.YSM_DIR) {
                     KilnYsmWriter.putUtf8(files, "ysm.json",
                             KilnYsmWriter.buildYsmManifest(KilnBbmodelWriter.sanitizeId(baseName), baseName,
-                                    mainModelPath, null, texPaths, Map.of(), List.of(), List.of()));
+                                    mainModelPath, null, texPaths, animMap, ctrlPaths, List.of()));
                 }
             }
         }
