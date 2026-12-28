@@ -46,7 +46,8 @@ public final class KilnMain {
                 }
                 case "list" -> {
                     Path dir = requirePath(args, "-i", "--input");
-                    List<KilnReport> list = KilnService.list(dir);
+                    boolean recursive = !hasFlag(args, "--no-recursive");
+                    List<KilnReport> list = KilnService.list(dir, recursive);
                     if (json) {
                         System.out.println(KilnReport.GSON.toJson(list));
                     } else {
@@ -61,6 +62,13 @@ public final class KilnMain {
                     Path output = requirePath(args, "-o", "--output");
                     KilnOptions.Target target = KilnOptions.Target.parse(opt(args, "--to", "ysm-zip"));
                     boolean noRestore = hasFlag(args, "--no-restore");
+                    if (Files.isDirectory(input)) {
+                        int threads = Integer.parseInt(opt(args, "-j", opt(args, "--jobs", "0")));
+                        var batch = KilnService.unpackBatch(input, output, target, noRestore, threads);
+                        if (json) System.out.println(batch.toJson());
+                        else printBatchSummary(batch);
+                        return batch.failed == 0 ? 0 : 1;
+                    }
                     KilnReport report = KilnService.unpack(input, output, target, noRestore);
                     if (json) System.out.println(report.toJson());
                     else printUnpackSummary(report);
@@ -174,15 +182,21 @@ public final class KilnMain {
         for (String d : r.diagnostics) System.out.println("  note: " + d);
     }
 
+    private static void printBatchSummary(KilnService.BatchReport b) {
+        System.out.printf("Batch %s -> %s (%s, threads=%d, %d/%d succeeded, %d failed, %d ms)%n",
+                b.inputDir, b.outputDir, b.target, b.threads, b.succeeded, b.total, b.failed, b.durationMs);
+        for (String e : b.errors) System.err.println("  FAIL " + e);
+    }
+
     private static void printHelp() {
         System.out.println("""
                 Kiln %s — KinemaMC model unpacking, restoration & format converter
 
                 Commands:
-                  unpack  -i <input> -o <output> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json]
-                  export  -i <bbmodel> -o <output> --to ysm-zip|ysm-dir [--json]
+                  unpack  -i <file|dir> -o <out> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <threads>] [--json]
+                  export  -i <bbmodel> -o <out> --to ysm-zip|ysm-dir [--json]
                   info    -i <file> [--json]
-                  list    -i <directory> [--json]
+                  list    -i <directory> [--no-recursive] [--json]
                   plugin  status|check|update [--tag <tag>]|export -o <path>|reset [--json]
                   serve   [--host 127.0.0.1] [--port 7890] [--open]
                   --version | --help

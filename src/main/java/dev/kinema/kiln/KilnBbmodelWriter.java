@@ -16,6 +16,12 @@ public final class KilnBbmodelWriter {
 
     public static String toBbmodelJson(String modelName, KilnRestore.RestoredModel model, BonePose bindPose,
                                        String textureFileName, byte[] texturePngBytes) {
+        return toBbmodelJson(modelName, model, bindPose, textureFileName, texturePngBytes, null);
+    }
+
+    public static String toBbmodelJson(String modelName, KilnRestore.RestoredModel model, BonePose bindPose,
+                                       String textureFileName, byte[] texturePngBytes,
+                                       JsonObject bedrockFlatAnimations) {
         JsonObject root = new JsonObject();
 
         JsonObject meta = new JsonObject();
@@ -82,6 +88,11 @@ public final class KilnBbmodelWriter {
 
         // Build nested outliner hierarchy matching Skeleton parent links
         Skeleton skel = model.skeleton();
+        Map<String, String> boneUuidByName = new LinkedHashMap<>();
+        for (int b = 0; b < skel.boneCount(); b++) {
+            String name = skel.names().get(b);
+            boneUuidByName.putIfAbsent(name, deterministicUuid("bone:" + b + ":" + name));
+        }
         Map<Integer, List<Integer>> childrenByParent = new LinkedHashMap<>();
         List<Integer> roots = new ArrayList<>();
         for (int b = 0; b < skel.boneCount(); b++) {
@@ -107,8 +118,111 @@ public final class KilnBbmodelWriter {
             textures.add(tx);
         }
         root.add("textures", textures);
-        root.add("animations", new JsonArray());
+        root.add("animations", convertBedrockAnimations(modelName, bedrockFlatAnimations, boneUuidByName));
         return KilnReport.GSON.toJson(root);
+    }
+
+    private static JsonArray convertBedrockAnimations(String modelName, JsonObject flatAnims,
+                                                      Map<String, String> boneUuidByName) {
+        JsonArray out = new JsonArray();
+        if (flatAnims == null || flatAnims.size() == 0) return out;
+        for (var entry : flatAnims.entrySet()) {
+            if (!entry.getValue().isJsonObject()) continue;
+            JsonObject src = entry.getValue().getAsJsonObject();
+            String animName = entry.getKey();
+            JsonObject anim = new JsonObject();
+            anim.addProperty("uuid", deterministicUuid("anim:" + modelName + ":" + animName));
+            anim.addProperty("name", animName);
+            String loopStr = "once";
+            if (src.has("loop") && src.get("loop").isJsonPrimitive()) {
+                var lp = src.get("loop").getAsJsonPrimitive();
+                if (lp.isBoolean()) loopStr = lp.getAsBoolean() ? "loop" : "once";
+                else if (lp.isString()) {
+                    String s = lp.getAsString();
+                    if ("hold_on_last_frame".equals(s)) loopStr = "hold";
+                    else if ("true".equalsIgnoreCase(s) || "loop".equalsIgnoreCase(s)) loopStr = "loop";
+                }
+            }
+            anim.addProperty("loop", loopStr);
+            if (src.has("animation_length") && src.get("animation_length").isJsonPrimitive()
+                    && src.get("animation_length").getAsJsonPrimitive().isNumber()) {
+                anim.addProperty("length", src.get("animation_length").getAsDouble());
+            } else {
+                anim.addProperty("length", 0);
+            }
+            anim.addProperty("snapping", 24);
+            anim.addProperty("selected", false);
+            JsonObject animators = new JsonObject();
+            if (src.has("bones") && src.get("bones").isJsonObject()) {
+                for (var be : src.getAsJsonObject("bones").entrySet()) {
+                    if (!be.getValue().isJsonObject()) continue;
+                    String boneName = be.getKey();
+                    String boneUuid = boneUuidByName.getOrDefault(boneName, deterministicUuid("ext-bone:" + boneName));
+                    JsonObject animator = new JsonObject();
+                    animator.addProperty("name", boneName);
+                    animator.addProperty("type", "bone");
+                    JsonArray keyframes = new JsonArray();
+                    JsonObject channels = be.getValue().getAsJsonObject();
+                    for (String ch : new String[]{"rotation", "position", "scale"}) {
+                        if (!channels.has(ch)) continue;
+                        var chVal = channels.get(ch);
+                        if (chVal.isJsonArray()) {
+                            keyframes.add(makeKeyframe(animName, boneName, ch, 0.0, chVal.getAsJsonArray(), "linear"));
+                        } else if (chVal.isJsonObject()) {
+                            for (var ke : chVal.getAsJsonObject().entrySet()) {
+                                double time;
+                                try { time = Double.parseDouble(ke.getKey()); } catch (NumberFormatException ignored) { continue; }
+                                var kv = ke.getValue();
+                                if (kv.isJsonArray()) {
+                                    keyframes.add(makeKeyframe(animName, boneName, ch, time, kv.getAsJsonArray(), "linear"));
+                                } else if (kv.isJsonObject()) {
+                                    JsonObject ko = kv.getAsJsonObject();
+                                    String interp = ko.has("lerp_mode") && ko.get("lerp_mode").isJsonPrimitive()
+                                            ? ko.get("lerp_mode").getAsString() : "linear";
+                                    var pre = ko.has("pre") && ko.get("pre").isJsonArray() ? ko.getAsJsonArray("pre") : null;
+                                    var post = ko.has("post") && ko.get("post").isJsonArray() ? ko.getAsJsonArray("post") : null;
+                                    if (pre != null || post != null) {
+                                        keyframes.add(makeKeyframe(animName, boneName, ch, time, pre != null ? pre : post, post, interp));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    animator.add("keyframes", keyframes);
+                    animators.add(boneUuid, animator);
+                }
+            }
+            anim.add("animators", animators);
+            out.add(anim);
+        }
+        return out;
+    }
+
+    private static JsonObject makeKeyframe(String anim, String bone, String channel, double time,
+                                           JsonArray vec, String interp) {
+        return makeKeyframe(anim, bone, channel, time, vec, null, interp);
+    }
+
+    private static JsonObject makeKeyframe(String anim, String bone, String channel, double time,
+                                           JsonArray pre, JsonArray post, String interp) {
+        JsonObject kf = new JsonObject();
+        kf.addProperty("channel", channel);
+        kf.addProperty("time", KilnBedrockWriter.num(time));
+        kf.addProperty("interpolation", interp);
+        kf.addProperty("uuid", deterministicUuid("kf:" + anim + ":" + bone + ":" + channel + ":" + time));
+        JsonArray dataPoints = new JsonArray();
+        dataPoints.add(vecToDataPoint(pre));
+        if (post != null && !post.equals(pre)) dataPoints.add(vecToDataPoint(post));
+        kf.add("data_points", dataPoints);
+        return kf;
+    }
+
+    private static JsonObject vecToDataPoint(JsonArray arr) {
+        JsonObject dp = new JsonObject();
+        dp.add("x", arr.size() > 0 ? arr.get(0) : new com.google.gson.JsonPrimitive(0));
+        dp.add("y", arr.size() > 1 ? arr.get(1) : new com.google.gson.JsonPrimitive(0));
+        dp.add("z", arr.size() > 2 ? arr.get(2) : new com.google.gson.JsonPrimitive(0));
+        return dp;
     }
 
     private static JsonObject buildGroup(int b, Skeleton skel, BonePose bindPose,

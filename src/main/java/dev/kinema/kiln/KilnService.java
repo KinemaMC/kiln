@@ -5,6 +5,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.spm.core.api.*;
 import dev.spm.core.format.bbmodel.BbmodelModelAdapter;
+import dev.spm.core.format.cpm.CpmArchiveAdapter;
+import dev.spm.core.format.cpm.CpmBinaryAdapter;
+import dev.spm.core.format.cpm.CpmProjectAdapter;
+import dev.spm.core.format.figura.FiguraAssetImporter;
+import dev.spm.core.format.gltf.GltfModelImporter;
 import dev.spm.core.format.mxc.AssetContainer;
 import dev.spm.core.format.mxc.AssetContainerReader;
 import dev.spm.core.format.mxc.ChunkInfo;
@@ -14,10 +19,30 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.Stream;
 
 /** Shared service layer invoked identically by both KilnMain (CLI) and KilnWebServer (WebUI). */
 public final class KilnService {
     private KilnService() {}
+
+    public static final class BatchReport {
+        public String kilnVersion = KilnOptions.VERSION;
+        public String inputDir;
+        public String outputDir;
+        public String target;
+        public int threads;
+        public int total;
+        public int succeeded;
+        public int failed;
+        public long durationMs;
+        public List<KilnReport> results = new ArrayList<>();
+        public List<String> errors = new ArrayList<>();
+
+        public String toJson() {
+            return KilnReport.GSON.toJson(this);
+        }
+    }
 
     public static KilnReport inspect(Path input) throws Exception {
         long t0 = System.nanoTime();
@@ -47,12 +72,20 @@ public final class KilnService {
                     r.innerVersion = wire.innerVersion();
                     r.lossless = false;
                     fillYsmAssets(r, imported);
+                    boolean sceneCounted = false;
                     for (var v : imported.variants()) {
                         if (v.document().isEmpty()) {
                             r.diagnostics.add("empty-variant: " + v.sourceType() + "/" + v.sourceKey() + " (" + v.limitation() + ")");
                             continue;
                         }
-                        var restored = KilnRestore.restore(v.sourceType() + "/" + v.sourceKey(), v.document().get());
+                        ModelDocument doc = v.document().get();
+                        if (!sceneCounted) {
+                            var scene = KilnJsonBridge.extractScene(doc);
+                            if (scene.animationCount() > 0) r.assets.put("animations", scene.animationCount());
+                            if (scene.controllerCount() > 0) r.assets.put("controllers", scene.controllerCount());
+                            sceneCounted = true;
+                        }
+                        var restored = KilnRestore.restore(v.sourceType() + "/" + v.sourceKey(), doc);
                         r.variants.add(restored.stats());
                     }
                 }
@@ -72,6 +105,34 @@ public final class KilnService {
                 r.assets.put("animations", obj.has("animations") ? obj.getAsJsonArray("animations").size() : 0);
                 r.lossless = true;
             }
+            case CPM -> {
+                try (ImportResult result = openCpmAdapter(input).importModel(
+                        new ImportRequest(singleSource(input, bytes), FormatHint.AUTO, policy, budget, token))) {
+                    fillGenericImportStats(r, result);
+                }
+            }
+            case FIGURA -> {
+                try (ImportResult result = new FiguraAssetImporter().importModel(
+                        new ImportRequest(singleSource(input, bytes), FormatHint.FIGURA, policy, budget, token))) {
+                    fillGenericImportStats(r, result);
+                }
+            }
+            case GLTF -> {
+                try (ImportResult result = new GltfModelImporter().importModel(
+                        new ImportRequest(singleSource(input, bytes), FormatHint.AUTO, policy, budget, token))) {
+                    r.assets.put("models", result.models().size());
+                    int bones = 0, meshes = 0, mats = 0;
+                    for (var m : result.models()) {
+                        bones += m.asset().document().skeleton().boneCount();
+                        meshes += m.asset().document().meshes().size();
+                        mats += m.asset().document().materials().size();
+                    }
+                    r.assets.put("bones", bones);
+                    r.assets.put("meshes", meshes);
+                    r.assets.put("materials", mats);
+                    r.diagnostics.add("glTF/GLB routes to Blender (.glb + build_scene.py + optional headless .blend)");
+                }
+            }
             default -> r.diagnostics.add("format detected as " + fmt.id() + "; recommended target=" + fmt.recommendedTarget());
         }
         r.durationMs = (System.nanoTime() - t0) / 1_000_000L;
@@ -79,8 +140,12 @@ public final class KilnService {
     }
 
     public static List<KilnReport> list(Path dir) throws IOException {
+        return list(dir, true);
+    }
+
+    public static List<KilnReport> list(Path dir, boolean recursive) throws IOException {
         List<KilnReport> out = new ArrayList<>();
-        try (var s = Files.list(dir)) {
+        try (Stream<Path> s = recursive ? Files.walk(dir) : Files.list(dir)) {
             for (Path p : s.filter(Files::isRegularFile).sorted().toList()) {
                 KilnFormat fmt = KilnFormat.detect(p);
                 if (fmt == KilnFormat.UNKNOWN) continue;
@@ -92,6 +157,89 @@ public final class KilnService {
             }
         }
         return out;
+    }
+
+    public static BatchReport unpackBatch(Path inputDir, Path outputDir, KilnOptions.Target target,
+                                          boolean noRestore, int requestedThreads) throws IOException {
+        long t0 = System.nanoTime();
+        int threads = requestedThreads > 0
+                ? Math.min(requestedThreads, 32)
+                : Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), 8));
+        List<Path> files;
+        try (Stream<Path> s = Files.walk(inputDir)) {
+            files = s.filter(Files::isRegularFile)
+                    .filter(p -> {
+                        try {
+                            KilnFormat fmt = KilnFormat.detect(p);
+                            return fmt == KilnFormat.YSM_V1 || fmt == KilnFormat.YSM_V2
+                                    || fmt == KilnFormat.YSM_V3 || fmt == KilnFormat.MXC
+                                    || fmt == KilnFormat.CPM || fmt == KilnFormat.FIGURA
+                                    || fmt == KilnFormat.GLTF;
+                        } catch (IOException e) {
+                            return false;
+                        }
+                    })
+                    .sorted()
+                    .toList();
+        }
+        BatchReport batch = new BatchReport();
+        batch.inputDir = inputDir.toString();
+        batch.outputDir = outputDir.toString();
+        batch.target = target.id();
+        batch.threads = threads;
+        batch.total = files.size();
+        Files.createDirectories(outputDir);
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<KilnReport>> futures = new ArrayList<>(files.size());
+            Path normIn = inputDir.toAbsolutePath().normalize();
+            for (Path file : files) {
+                Path rel = normIn.relativize(file.toAbsolutePath().normalize());
+                Path relParent = rel.getParent();
+                Path destDir = relParent == null ? outputDir : outputDir.resolve(relParent);
+                futures.add(pool.submit(() -> {
+                    try {
+                        return unpack(file, destDir, target, noRestore);
+                    } catch (Exception ex) {
+                        KilnReport err = new KilnReport();
+                        err.inputFile = file.toString();
+                        err.target = target.id();
+                        err.diagnostics.add("error: " + ex.getMessage());
+                        return err;
+                    }
+                }));
+            }
+            for (int i = 0; i < futures.size(); i++) {
+                try {
+                    KilnReport rep = futures.get(i).get();
+                    batch.results.add(rep);
+                    if (rep.outputPath != null) batch.succeeded++;
+                    else {
+                        batch.failed++;
+                        batch.errors.add(rep.inputFile + ": " + String.join("; ", rep.diagnostics));
+                    }
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    batch.failed++;
+                    batch.errors.add(files.get(i) + ": interrupted");
+                } catch (ExecutionException ee) {
+                    batch.failed++;
+                    batch.errors.add(files.get(i) + ": " + ee.getCause().getMessage());
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        batch.durationMs = (System.nanoTime() - t0) / 1_000_000L;
+        Path batchReportPath = ensureParent(outputDir.resolve("_kiln").resolve("batch-report.json"));
+        Files.writeString(batchReportPath, batch.toJson() + "\n", StandardCharsets.UTF_8);
+        return batch;
+    }
+
+    private static Path ensureParent(Path p) throws IOException {
+        if (p.getParent() != null) Files.createDirectories(p.getParent());
+        return p;
     }
 
     public static KilnReport unpack(Path input, Path output, KilnOptions.Target target, boolean noRestore) throws Exception {
@@ -113,8 +261,11 @@ public final class KilnService {
             case YSM_V1, YSM_V2 -> unpackV12(bytes, baseName, output, target, r, policy, budget, token);
             case YSM_V3 -> unpackV3(bytes, baseName, output, target, noRestore, r, policy, budget, token);
             case MXC -> unpackMxc(bytes, baseName, output, target, noRestore, r, policy, budget, token);
+            case CPM -> unpackGenericImport(openCpmAdapter(input), FormatHint.AUTO, input, bytes, baseName, output, target, noRestore, r, policy, budget, token);
+            case FIGURA -> unpackGenericImport(new FiguraAssetImporter(), FormatHint.FIGURA, input, bytes, baseName, output, target, noRestore, r, policy, budget, token);
+            case GLTF -> unpackGltfToBlender(input, bytes, baseName, output, r, policy, budget, token);
             default -> throw new IllegalArgumentException(
-                    "Format " + fmt.id() + " is not yet implemented in MVP unpack (recommended target: " + fmt.recommendedTarget() + ")");
+                    "Format " + fmt.id() + " is not supported for unpack (recommended target: " + fmt.recommendedTarget() + ")");
         }
         r.durationMs = (System.nanoTime() - t0) / 1_000_000L;
         return r;
@@ -138,15 +289,34 @@ public final class KilnService {
         var budget = new ResourceBudget(512L << 20);
         var token = new CancellationToken();
         var adapter = new BbmodelModelAdapter();
-        var req = new ImportRequest(
-                new ModelSource(baseName, new ResourceKey(bbmodelPath.getFileName().toString()),
-                        k -> new ByteArrayInputStream(bytes)),
-                FormatHint.BBMODEL, policy, budget, token);
+        var req = new ImportRequest(singleSource(bbmodelPath, bytes), FormatHint.BBMODEL, policy, budget, token);
 
         Map<String, byte[]> files = new LinkedHashMap<>();
         List<String> texturePaths = new ArrayList<>();
-        // Extract embedded PNG textures from the .bbmodel JSON so exported YSM stays self-contained
+        Set<String> cubeUuids = new HashSet<>();
+        Set<String> cubeNames = new HashSet<>();
         JsonObject rootObj = JsonParser.parseString(rawJson).getAsJsonObject();
+
+        // Collect cube element identifiers so BbmodelJsonImporter's helper leaf bones can be folded back
+        if (rootObj.has("elements") && rootObj.get("elements").isJsonArray()) {
+            for (JsonElement el : rootObj.getAsJsonArray("elements")) {
+                if (!el.isJsonObject()) continue;
+                JsonObject eo = el.getAsJsonObject();
+                String type = eo.has("type") && eo.get("type").isJsonPrimitive() ? eo.get("type").getAsString() : "cube";
+                if (!"cube".equals(type)) continue;
+                if (eo.has("uuid") && eo.get("uuid").isJsonPrimitive()) {
+                    cubeUuids.add(eo.get("uuid").getAsString());
+                }
+                if (eo.has("name") && eo.get("name").isJsonPrimitive()) {
+                    String n = eo.get("name").getAsString();
+                    cubeNames.add(n.isBlank() ? "cube" : n);
+                } else {
+                    cubeNames.add("cube");
+                }
+            }
+        }
+
+        // Extract embedded textures from the .bbmodel JSON so exported YSM stays self-contained
         if (rootObj.has("textures") && rootObj.get("textures").isJsonArray()) {
             int ti = 0;
             for (JsonElement el : rootObj.getAsJsonArray("textures")) {
@@ -169,19 +339,31 @@ public final class KilnService {
             }
         }
 
+        if (rootObj.has("animations") && rootObj.get("animations").isJsonArray()) {
+            r.assets.put("animations", rootObj.getAsJsonArray("animations").size());
+        }
+
         try (ImportResult result = adapter.importModel(req)) {
             ModelDocument doc = result.models().get(0).asset().document();
             var restored = KilnRestore.restore("player/main", doc);
+            int bonesBefore = restored.skeleton().boneCount();
+            var collapsed = KilnRestore.collapseCubeHelperBones(restored, doc.bindPose(), cubeUuids, cubeNames);
+            restored = collapsed.model();
+            if (collapsed.collapsedBones() > 0) {
+                r.diagnostics.add("folded-cube-bones: collapsed " + collapsed.collapsedBones()
+                        + " helper bones (" + bonesBefore + " -> " + restored.skeleton().boneCount() + " bones)");
+            }
             r.variants.add(restored.stats());
-            String geoJson = KilnBedrockWriter.toGeoJson("geometry." + KilnBbmodelWriter.sanitizeId(baseName), restored, doc.bindPose());
+            String geoJson = KilnBedrockWriter.toGeoJson(
+                    "geometry." + KilnBbmodelWriter.sanitizeId(baseName), restored, collapsed.bindPose());
             KilnYsmWriter.putUtf8(files, "models/main.json", geoJson);
             String manifest = KilnYsmWriter.buildYsmManifest(
                     KilnBbmodelWriter.sanitizeId(baseName), baseName,
-                    "models/main.json", null, texturePaths, List.of());
+                    "models/main.json", null, texturePaths, Map.of(), List.of(), List.of());
             KilnYsmWriter.putUtf8(files, "ysm.json", manifest);
         }
         r.assets.put("textures", texturePaths.size());
-        r.diagnostics.add("Exported public unencrypted YSM layout. For official Blockbench ysm-utils workflow, download from " + KilnOptions.YSM_UTILS_REPO);
+        r.diagnostics.add("Exported public unencrypted YSM layout. Bundled MIT ysm-utils is updatable via `kiln plugin update`.");
         r.durationMs = (System.nanoTime() - t0) / 1_000_000L;
         writePackage(output, baseName, target, files, r);
         return r;
@@ -216,31 +398,112 @@ public final class KilnService {
             fillYsmAssets(r, imported);
             Map<String, byte[]> files = new LinkedHashMap<>();
 
-            // Extract raw textures, sounds, avatars, gui, and language tables
+            // Track keys already exported as sound/avatar/gui so we don't duplicate them into textures/
+            Set<ResourceKey> classifiedKeys = new HashSet<>();
+            var assets = imported.assets();
+
+            List<String> soundPaths = new ArrayList<>();
+            for (var snd : assets.sounds().entrySet()) {
+                ResourceKey sk = snd.getValue().bytes();
+                classifiedKeys.add(sk);
+                byte[] sndBytes = imported.read(sk);
+                String name = sanitizeFileName(snd.getKey());
+                String ext = KilnJsonBridge.detectAudioExt(name, sndBytes);
+                String rel = "sounds/" + name + ext;
+                files.put(rel, sndBytes);
+                soundPaths.add(rel);
+            }
+            if (!assets.soundHashes().isEmpty()) {
+                Map<String, String> hashes = new LinkedHashMap<>();
+                assets.soundHashes().forEach((k, v) -> hashes.put(k, HexFormat.of().formatHex(v)));
+                KilnYsmWriter.putUtf8(files, "sounds/_hashes.json", KilnReport.GSON.toJson(hashes));
+            }
+            for (var ap : assets.audioPages().entrySet()) {
+                classifiedKeys.add(ap.getValue().raw());
+            }
+
+            for (var lang : assets.languages().entries().entrySet()) {
+                KilnYsmWriter.putUtf8(files, "lang/" + sanitizeFileName(lang.getKey()) + ".json",
+                        KilnReport.GSON.toJson(lang.getValue()));
+            }
+            if (!assets.languages().hashes().isEmpty()) {
+                Map<String, String> hashes = new LinkedHashMap<>();
+                assets.languages().hashes().forEach((k, v) -> hashes.put(k, HexFormat.of().formatHex(v)));
+                KilnYsmWriter.putUtf8(files, "lang/_hashes.json", KilnReport.GSON.toJson(hashes));
+            }
+
+            for (var av : assets.avatars().entrySet()) {
+                ResourceKey ak = av.getValue().bytes();
+                classifiedKeys.add(ak);
+                byte[] imgBytes = imported.read(ak);
+                String ext = KilnJsonBridge.detectImageExt(imgBytes, av.getValue().encoding());
+                String name = sanitizeFileName(av.getKey());
+                if (!name.toLowerCase(Locale.ROOT).endsWith(ext)) name += ext;
+                files.put("avatars/" + name, imgBytes);
+            }
+            for (var g : assets.gui().entrySet()) {
+                ResourceKey gk = g.getValue().bytes();
+                classifiedKeys.add(gk);
+                byte[] imgBytes = imported.read(gk);
+                String ext = KilnJsonBridge.detectImageExt(imgBytes, g.getValue().encoding());
+                String name = sanitizeFileName(g.getKey());
+                if (!name.toLowerCase(Locale.ROOT).endsWith(ext)) name += ext;
+                files.put("gui/" + name, imgBytes);
+            }
+
+            // Remaining resources are model textures
             List<String> texPaths = new ArrayList<>();
-            int ti = 0;
             for (ResourceKey key : imported.resources()) {
+                if (classifiedKeys.contains(key)) continue;
                 byte[] resBytes = imported.read(key);
                 String name = sanitizeFileName(key.path().replace('/', '_'));
-                if (isPng(resBytes) && !name.toLowerCase(Locale.ROOT).endsWith(".png")) name += ".png";
+                String ext = KilnJsonBridge.detectImageExt(resBytes, null);
+                if (!name.toLowerCase(Locale.ROOT).endsWith(ext)
+                        && !name.toLowerCase(Locale.ROOT).endsWith(".png")
+                        && !name.toLowerCase(Locale.ROOT).endsWith(".webp")
+                        && !name.toLowerCase(Locale.ROOT).endsWith(".jpg")
+                        && !name.toLowerCase(Locale.ROOT).endsWith(".avif")) {
+                    name += ext;
+                }
                 String rel = "textures/" + name;
                 files.put(rel, resBytes);
-                if (name.toLowerCase(Locale.ROOT).endsWith(".png") || name.toLowerCase(Locale.ROOT).endsWith(".webp") || ti == 0) {
-                    texPaths.add(rel);
+                texPaths.add(rel);
+            }
+
+            // Extract animations & animation controllers once from the shared scene projection
+            Map<String, String> animMap = new LinkedHashMap<>();
+            List<String> ctrlPaths = new ArrayList<>();
+            JsonObject flatAnimations = null;
+            for (var v : imported.variants()) {
+                if (v.document().isEmpty()) continue;
+                KilnJsonBridge.ExtractedScene scene = KilnJsonBridge.extractScene(v.document().get());
+                flatAnimations = scene.flatAnimations();
+                for (var e : scene.animationFiles().entrySet()) {
+                    String safeSet = sanitizeFileName(e.getKey());
+                    String rel = "animations/" + safeSet + ".animation.json";
+                    KilnYsmWriter.putUtf8(files, rel, KilnReport.GSON.toJson(e.getValue()));
+                    animMap.put(safeSet, rel);
                 }
-                ti++;
-            }
-            var assets = imported.assets();
-            for (var snd : assets.sounds().entrySet()) {
-                String path = "sounds/" + sanitizeFileName(snd.getKey());
-                files.put(path, imported.read(snd.getValue().bytes()));
-            }
-            for (var lang : assets.languages().entries().entrySet()) {
-                KilnYsmWriter.putUtf8(files, "lang/" + sanitizeFileName(lang.getKey()) + ".json", KilnReport.GSON.toJson(lang.getValue()));
+                for (var e : scene.controllerFiles().entrySet()) {
+                    String safeSet = sanitizeFileName(e.getKey());
+                    String rel = "controller/" + safeSet + ".json";
+                    KilnYsmWriter.putUtf8(files, rel, KilnReport.GSON.toJson(e.getValue()));
+                    ctrlPaths.add(rel);
+                }
+                if (scene.animationCount() > 0) r.assets.put("animations", scene.animationCount());
+                if (scene.controllerCount() > 0) r.assets.put("controllers", scene.controllerCount());
+                int limLimit = Math.min(scene.limitations().size(), 10);
+                for (int i = 0; i < limLimit; i++) {
+                    r.diagnostics.add("scene-note: " + scene.limitations().get(i));
+                }
+                if (scene.limitations().size() > limLimit) {
+                    r.diagnostics.add("scene-note: ... and " + (scene.limitations().size() - limLimit) + " more limitations");
+                }
+                break;
             }
 
             if (noRestore) {
-                r.diagnostics.add("no-restore: skipped geometry restoration; extracted assets only");
+                r.diagnostics.add("no-restore: skipped geometry restoration; extracted assets, animations & controllers only");
                 writePackage(output, baseName, target, files, r);
                 return;
             }
@@ -262,7 +525,7 @@ public final class KilnService {
                 String safeVar = sanitizeFileName(v.sourceKey());
                 if (target == KilnOptions.Target.BBMODEL) {
                     String bbJson = KilnBbmodelWriter.toBbmodelJson(baseName + "_" + safeVar, restored, doc.bindPose(),
-                            primaryTexName, primaryTexBytes);
+                            primaryTexName, primaryTexBytes, "main".equals(v.sourceKey()) ? flatAnimations : null);
                     KilnYsmWriter.putUtf8(files, "models/" + safeVar + ".bbmodel", bbJson);
                 } else {
                     String geoPath = "models/" + safeVar + ".json";
@@ -276,7 +539,7 @@ public final class KilnService {
             if (target == KilnOptions.Target.YSM_ZIP || target == KilnOptions.Target.YSM_DIR) {
                 KilnYsmWriter.putUtf8(files, "ysm.json",
                         KilnYsmWriter.buildYsmManifest(KilnBbmodelWriter.sanitizeId(baseName), baseName,
-                                mainModelPath, armModelPath, texPaths, List.of()));
+                                mainModelPath, armModelPath, texPaths, animMap, ctrlPaths, soundPaths));
             }
             writePackage(output, baseName, target, files, r);
         }
@@ -337,11 +600,167 @@ public final class KilnService {
                 if (target == KilnOptions.Target.YSM_ZIP || target == KilnOptions.Target.YSM_DIR) {
                     KilnYsmWriter.putUtf8(files, "ysm.json",
                             KilnYsmWriter.buildYsmManifest(KilnBbmodelWriter.sanitizeId(baseName), baseName,
-                                    mainModelPath, null, texPaths, List.of()));
+                                    mainModelPath, null, texPaths, Map.of(), List.of(), List.of()));
                 }
             }
         }
         writePackage(output, baseName, target, files, r);
+    }
+
+    private static void unpackGenericImport(ModelFormatAdapter adapter, FormatHint hint, Path input, byte[] bytes,
+                                            String baseName, Path output, KilnOptions.Target target, boolean noRestore,
+                                            KilnReport r, DecodePolicy policy, ResourceBudget budget,
+                                            CancellationToken token) throws Exception {
+        r.lossless = false;
+        r.restorePerformed = !noRestore;
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        var req = new ImportRequest(singleSource(input, bytes), hint, policy, budget, token);
+        try (ImportResult result = adapter.importModel(req)) {
+            for (ImportDiagnostic d : result.diagnostics()) {
+                r.diagnostics.add(adapter.formatId() + "-diag: " + d.message());
+            }
+            List<String> texPaths = new ArrayList<>();
+            List<String> soundPaths = new ArrayList<>();
+            int scripts = 0;
+            if (result.resources() instanceof ResourceCatalog catalog) {
+                for (ResourceKey key : catalog.entries()) {
+                    try (var in = catalog.open(key)) {
+                        byte[] data = in.readAllBytes();
+                        String lower = key.path().toLowerCase(Locale.ROOT);
+                        if (lower.endsWith(".bbmodel")) {
+                            files.put("models/" + sanitizeFileName(Path.of(key.path()).getFileName().toString()), data);
+                        } else if (lower.endsWith(".lua")) {
+                            files.put("scripts/" + key.path().replace('\\', '/'), data);
+                            scripts++;
+                        } else if (lower.endsWith(".ogg") || lower.endsWith(".wav")) {
+                            String rel = "sounds/" + sanitizeFileName(Path.of(key.path()).getFileName().toString());
+                            files.put(rel, data);
+                            soundPaths.add(rel);
+                        } else if (lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".jpg")) {
+                            String rel = "textures/" + sanitizeFileName(key.path().replace('/', '_'));
+                            files.put(rel, data);
+                            texPaths.add(rel);
+                        } else {
+                            files.put("assets/" + key.path().replace('\\', '/'), data);
+                        }
+                    }
+                }
+            }
+            r.assets.put("textures", texPaths.size());
+            if (!soundPaths.isEmpty()) r.assets.put("sounds", soundPaths.size());
+            if (scripts > 0) r.assets.put("scripts", scripts);
+            r.assets.put("models", result.models().size());
+
+            if (!noRestore && files.keySet().stream().noneMatch(k -> k.endsWith(".bbmodel") && target == KilnOptions.Target.BBMODEL)) {
+                String primaryTexName = texPaths.isEmpty() ? null : Path.of(texPaths.get(0)).getFileName().toString();
+                byte[] primaryTexBytes = texPaths.isEmpty() ? null : files.get(texPaths.get(0));
+                String mainModelPath = null;
+                for (ImportResult.Model model : result.models()) {
+                    ModelDocument doc = model.asset().document();
+                    var restored = KilnRestore.restore(model.key(), doc);
+                    r.variants.add(restored.stats());
+                    r.diagnostics.addAll(restored.diagnostics());
+                    String safe = sanitizeFileName(model.key());
+                    if (target == KilnOptions.Target.BBMODEL) {
+                        KilnYsmWriter.putUtf8(files, "models/" + safe + ".bbmodel",
+                                KilnBbmodelWriter.toBbmodelJson(baseName + "_" + safe, restored, doc.bindPose(),
+                                        primaryTexName, primaryTexBytes));
+                    } else {
+                        String geoPath = "models/" + safe + ".json";
+                        KilnYsmWriter.putUtf8(files, geoPath,
+                                KilnBedrockWriter.toGeoJson("geometry." + KilnBbmodelWriter.sanitizeId(baseName + "_" + safe),
+                                        restored, doc.bindPose()));
+                        if (mainModelPath == null) mainModelPath = geoPath;
+                    }
+                }
+                if (target == KilnOptions.Target.YSM_ZIP || target == KilnOptions.Target.YSM_DIR) {
+                    KilnYsmWriter.putUtf8(files, "ysm.json",
+                            KilnYsmWriter.buildYsmManifest(KilnBbmodelWriter.sanitizeId(baseName), baseName,
+                                    mainModelPath, null, texPaths, Map.of(), List.of(), soundPaths));
+                }
+            }
+        }
+        writePackage(output, baseName, target, files, r);
+    }
+
+    private static void unpackGltfToBlender(Path input, byte[] bytes, String baseName, Path output,
+                                            KilnReport r, DecodePolicy policy, ResourceBudget budget,
+                                            CancellationToken token) throws Exception {
+        r.target = KilnOptions.Target.BLENDER.id();
+        r.lossless = false;
+        r.restorePerformed = false;
+        String ext = input.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gltf") ? ".gltf" : ".glb";
+        String glbName = "scene" + ext;
+        String safeId = KilnBbmodelWriter.sanitizeId(baseName);
+        String blendName = safeId + ".blend";
+
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put(glbName, bytes);
+
+        try (ImportResult result = new GltfModelImporter().importModel(
+                new ImportRequest(singleSource(input, bytes), FormatHint.AUTO, policy, budget, token))) {
+            r.assets.put("models", result.models().size());
+            int bones = 0, meshes = 0, mats = 0;
+            for (var m : result.models()) {
+                bones += m.asset().document().skeleton().boneCount();
+                meshes += m.asset().document().meshes().size();
+                mats += m.asset().document().materials().size();
+            }
+            r.assets.put("bones", bones);
+            r.assets.put("meshes", meshes);
+            r.assets.put("materials", mats);
+            if (result.resources() instanceof ResourceCatalog catalog) {
+                int tex = 0;
+                for (ResourceKey key : catalog.entries()) {
+                    try (var in = catalog.open(key)) {
+                        files.put("textures/" + sanitizeFileName(key.path().replace('/', '_')), in.readAllBytes());
+                        tex++;
+                    }
+                }
+                r.assets.put("textures", tex);
+            }
+            for (ImportDiagnostic d : result.diagnostics()) {
+                r.diagnostics.add("gltf-diag: " + d.message());
+            }
+        }
+
+        KilnYsmWriter.putUtf8(files, "build_scene.py", KilnBlenderWriter.buildSceneScript(safeId, glbName, blendName));
+        Path projectDir = output.resolve(baseName);
+        r.outputPath = projectDir.toString();
+        KilnYsmWriter.putUtf8(files, "_kiln/report.json", r.toJson());
+        KilnYsmWriter.writeDirectory(projectDir, files);
+
+        Optional<Path> blender = KilnBlenderWriter.detectBlender();
+        if (blender.isPresent()) {
+            boolean ok = KilnBlenderWriter.tryBuildBlend(blender.get(), projectDir, r.diagnostics);
+            if (ok) r.outputPath = projectDir.resolve(blendName).toString();
+        } else {
+            r.diagnostics.add("blender-not-found: run `blender --background --python build_scene.py` inside " + projectDir);
+        }
+        r.writeTo(projectDir.resolve("_kiln").resolve("report.json"));
+    }
+
+    private static ModelFormatAdapter openCpmAdapter(Path input) {
+        String lower = input.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".cpmproject")) return new CpmProjectAdapter();
+        if (lower.endsWith(".zip")) return new CpmArchiveAdapter();
+        return new CpmBinaryAdapter();
+    }
+
+    private static ModelSource singleSource(Path input, byte[] bytes) {
+        String fileName = input.getFileName().toString();
+        return new ModelSource(stripExt(fileName), new ResourceKey(fileName), k -> new ByteArrayInputStream(bytes));
+    }
+
+    private static void fillGenericImportStats(KilnReport r, ImportResult result) {
+        r.assets.put("models", result.models().size());
+        for (var m : result.models()) {
+            var restored = KilnRestore.restore(m.key(), m.asset().document());
+            r.variants.add(restored.stats());
+        }
+        for (ImportDiagnostic d : result.diagnostics()) {
+            r.diagnostics.add(d.message());
+        }
     }
 
     private static void writePackage(Path output, String baseName, KilnOptions.Target target,
@@ -354,7 +773,6 @@ public final class KilnService {
             KilnYsmWriter.putUtf8(files, "_kiln/report.json", report.toJson());
             KilnYsmWriter.writeZip(zipPath, files);
         } else if (target == KilnOptions.Target.BBMODEL) {
-            // Write single .bbmodel directly if only one model exists, else directory
             List<String> bbEntries = files.keySet().stream().filter(k -> k.endsWith(".bbmodel")).toList();
             if (bbEntries.size() == 1 && output.toString().toLowerCase(Locale.ROOT).endsWith(".bbmodel")) {
                 if (output.getParent() != null) Files.createDirectories(output.getParent());
@@ -388,10 +806,6 @@ public final class KilnService {
         r.assets.put("languages", assets.languages().entries().size());
         r.assets.put("avatars", assets.avatars().size());
         r.assets.put("gui", assets.gui().size());
-    }
-
-    private static boolean isPng(byte[] b) {
-        return b.length >= 4 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }
 
     private static String stripExt(String name) {

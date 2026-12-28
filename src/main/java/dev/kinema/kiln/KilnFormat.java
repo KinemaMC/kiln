@@ -57,7 +57,9 @@ public enum KilnFormat {
         if (lower.endsWith(".mxc")) return MXC;
         if (lower.endsWith(".bbmodel")) return BBMODEL;
         if (lower.endsWith(".geo.json")) return BEDROCK_GEO;
-        if (lower.endsWith(".cpmmodel") || lower.endsWith(".cpmproject")) return CPM;
+        if (lower.endsWith(".cpmmodel") || lower.endsWith(".cpmproject") || lower.endsWith(".cpm")) return CPM;
+        if (lower.endsWith(".figura") || lower.endsWith(".figura.zip") || lower.endsWith(".nbt")) return FIGURA;
+        if (head.length >= 2 && (head[0] & 0xFF) == 0x1F && (head[1] & 0xFF) == 0x8B && lower.endsWith(".nbt")) return FIGURA;
         if (lower.endsWith(".glb") || lower.endsWith(".gltf")) return GLTF;
         if (head.length >= 4 && head[0] == 'g' && head[1] == 'l' && head[2] == 'T' && head[3] == 'F') return GLTF;
         if (head.length >= 2 && head[0] == 'P' && head[1] == 'K') {

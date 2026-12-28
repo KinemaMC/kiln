@@ -127,6 +127,146 @@ public final class KilnRestore {
         return new RestoredModel(variantName, skel, texW, texH, cubes, stats, diags);
     }
 
+    public record CollapsedResult(RestoredModel model, dev.spm.core.api.BonePose bindPose, int collapsedBones) {}
+
+    /**
+     * Collapses leaf cube-helper bones synthesized by {@code BbmodelJsonImporter} back onto their
+     * parent group bones, moving each helper bone's pivot and bind-pose rotation onto the cube
+     * itself. Eliminates redundant 1-bone-per-cube inflation on {@code .bbmodel -> ysm-zip} export.
+     */
+    public static CollapsedResult collapseCubeHelperBones(RestoredModel restored,
+                                                          dev.spm.core.api.BonePose bindPose,
+                                                          Set<String> cubeUuids,
+                                                          Set<String> cubeNames) {
+        Skeleton skel = restored.skeleton();
+        int n = skel.boneCount();
+        boolean[] hasChild = new boolean[n];
+        for (int b = 0; b < n; b++) {
+            int p = skel.parent(b);
+            if (p >= 0 && p < n) hasChild[p] = true;
+        }
+        Map<Integer, List<RestoredCube>> cubesByBone = new HashMap<>();
+        for (RestoredCube c : restored.cubes()) {
+            cubesByBone.computeIfAbsent(c.boneIndex(), k -> new ArrayList<>()).add(c);
+        }
+
+        boolean[] collapse = new boolean[n];
+        int collapsed = 0;
+        for (int b = 0; b < n; b++) {
+            int p = skel.parent(b);
+            if (p < 0 || hasChild[b]) continue;
+            List<RestoredCube> bc = cubesByBone.get(b);
+            if (bc == null || bc.isEmpty()) continue;
+            String name = skel.names().get(b);
+            boolean matches;
+            int at = name.lastIndexOf('@');
+            if (at >= 0) {
+                matches = cubeUuids.contains(name.substring(at + 1));
+            } else {
+                matches = cubeNames.contains(name);
+            }
+            if (matches) {
+                collapse[b] = true;
+                collapsed++;
+            }
+        }
+        if (collapsed == 0) {
+            return new CollapsedResult(restored, bindPose, 0);
+        }
+
+        int[] remap = new int[n];
+        Arrays.fill(remap, -1);
+        List<String> newNames = new ArrayList<>(n - collapsed);
+        for (int b = 0; b < n; b++) {
+            if (collapse[b]) continue;
+            remap[b] = newNames.size();
+            newNames.add(skel.names().get(b));
+        }
+        int m = newNames.size();
+        int[] newParents = new int[m];
+        float[] newPivots = new float[m * 3];
+        float[] newRot = new float[m * 3];
+        float[] newPos = new float[m * 3];
+        float[] newScale = new float[m * 3];
+        boolean[] newOwnHidden = new boolean[m];
+        boolean[] newChildrenHidden = new boolean[m];
+        int[] newGlow = new int[m];
+        Arrays.fill(newScale, 1f);
+        Arrays.fill(newGlow, 255);
+
+        boolean[] srcOwnHidden = bindPose == null ? null : bindPose.ownHidden();
+        boolean[] srcChildrenHidden = bindPose == null ? null : bindPose.childrenHidden();
+        for (int b = 0; b < n; b++) {
+            if (collapse[b]) continue;
+            int nb = remap[b];
+            int p = skel.parent(b);
+            newParents[nb] = p < 0 ? -1 : remap[p];
+            for (int a = 0; a < 3; a++) {
+                newPivots[nb * 3 + a] = skel.pivot(b, a);
+                if (bindPose != null) {
+                    newRot[nb * 3 + a] = bindPose.rotationAt(b, a);
+                    newPos[nb * 3 + a] = bindPose.translationAt(b, a);
+                    newScale[nb * 3 + a] = bindPose.scaleAt(b, a);
+                }
+            }
+            if (bindPose != null) {
+                newOwnHidden[nb] = srcOwnHidden[b];
+                newChildrenHidden[nb] = srcChildrenHidden[b];
+                newGlow[nb] = bindPose.glowAt(b);
+            }
+        }
+
+        Skeleton newSkel = new Skeleton(newNames, newParents, newPivots);
+        dev.spm.core.api.BonePose newPose = new dev.spm.core.api.BonePose(
+                newRot, newPos, newScale, newOwnHidden, newChildrenHidden, newGlow);
+
+        List<RestoredCube> newCubes = new ArrayList<>(restored.cubes().size());
+        for (RestoredCube c : restored.cubes()) {
+            int b = c.boneIndex();
+            if (!collapse[b]) {
+                newCubes.add(new RestoredCube(c.name(), remap[b], c.fromPx(), c.toPx(),
+                        c.originPx(), c.rotationDeg(), c.orientedBox(), c.flatPlane(), c.faces(), c.maxErrorBlocks()));
+                continue;
+            }
+            int targetBone = remap[skel.parent(b)];
+            double rx = bindPose == null ? 0 : Math.toDegrees(bindPose.rotationAt(b, 0));
+            double ry = bindPose == null ? 0 : Math.toDegrees(bindPose.rotationAt(b, 1));
+            double rz = bindPose == null ? 0 : Math.toDegrees(bindPose.rotationAt(b, 2));
+            boolean boneRotated = Math.abs(rx) > 1e-6 || Math.abs(ry) > 1e-6 || Math.abs(rz) > 1e-6;
+            if (boneRotated && !c.orientedBox()) {
+                double[] pivotPx = {
+                        skel.pivot(b, 0) * BLOCK_TO_PIXEL,
+                        skel.pivot(b, 1) * BLOCK_TO_PIXEL,
+                        skel.pivot(b, 2) * BLOCK_TO_PIXEL
+                };
+                newCubes.add(new RestoredCube(c.name(), targetBone, c.fromPx(), c.toPx(),
+                        pivotPx, new double[]{rx, ry, rz}, true, c.flatPlane(), c.faces(), c.maxErrorBlocks()));
+            } else {
+                newCubes.add(new RestoredCube(c.name(), targetBone, c.fromPx(), c.toPx(),
+                        c.originPx(), c.rotationDeg(), c.orientedBox(), c.flatPlane(), c.faces(), c.maxErrorBlocks()));
+            }
+        }
+
+        KilnReport.VariantStats newStats = new KilnReport.VariantStats();
+        newStats.name = restored.stats().name;
+        newStats.bones = m;
+        newStats.quads = restored.stats().quads;
+        for (RestoredCube c : newCubes) {
+            if (c.flatPlane()) newStats.flatRects++;
+            else if (c.orientedBox()) newStats.obbCubes++;
+            else if (c.faces().size() == 6) newStats.aabbCubes++;
+            else newStats.fallbackQuads++;
+        }
+        newStats.coveragePercent = restored.stats().coveragePercent;
+        newStats.maxErrorBlocks = restored.stats().maxErrorBlocks;
+        newStats.maxUvRectErrorPx = restored.stats().maxUvRectErrorPx;
+
+        RestoredModel collapsedModel = new RestoredModel(
+                restored.variantName(), newSkel, restored.textureWidth(), restored.textureHeight(),
+                newCubes, newStats, restored.diagnostics());
+        return new CollapsedResult(collapsedModel, newPose, collapsed);
+    }
+
     private static RestoredCube tryFitBox(String name, int boneIdx, float[] pos, float[] nor, float[] uv,
                                           float tw, float th, List<ModelDocument.Face> bf, int start) {
         double[] N = null, U = null, V = null;

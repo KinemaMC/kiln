@@ -14,7 +14,8 @@ public final class KilnOptions {
         YSM_ZIP("ysm-zip"),
         YSM_DIR("ysm-dir"),
         BBMODEL("bbmodel"),
-        BEDROCK("bedrock");
+        BEDROCK("bedrock"),
+        BLENDER("blender");
 
         private final String id;
         Target(String id) { this.id = id; }
@@ -26,7 +27,7 @@ public final class KilnOptions {
             for (Target t : values()) {
                 if (t.id.equals(norm)) return t;
             }
-            throw new IllegalArgumentException("Unsupported target: " + raw + " (expected ysm-zip, ysm-dir, bbmodel, bedrock)");
+            throw new IllegalArgumentException("Unsupported target: " + raw + " (expected ysm-zip, ysm-dir, bbmodel, bedrock, blender)");
         }
     }
 

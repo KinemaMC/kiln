@@ -145,6 +145,17 @@ public final class KilnWebServer {
             report.inputFile = fileName;
             Path artifact = Path.of(report.outputPath);
             if (!Files.exists(artifact)) throw new IOException("No output produced");
+            if (Files.isDirectory(artifact)) {
+                Path zipped = outDir.resolve(artifact.getFileName().toString() + ".zip");
+                Map<String, byte[]> entries = new LinkedHashMap<>();
+                try (var walk = Files.walk(artifact)) {
+                    for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
+                        entries.put(artifact.relativize(p).toString(), Files.readAllBytes(p));
+                    }
+                }
+                KilnYsmWriter.writeZip(zipped, entries);
+                artifact = zipped;
+            }
             downloads.put(id, artifact);
 
             Map<String, Object> payload = new LinkedHashMap<>();

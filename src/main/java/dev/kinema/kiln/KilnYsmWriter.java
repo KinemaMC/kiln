@@ -16,6 +16,19 @@ public final class KilnYsmWriter {
     public static String buildYsmManifest(String modelId, String displayName,
                                           String mainModelPath, String armModelPath,
                                           List<String> texturePaths, List<String> animationPaths) {
+        Map<String, String> animMap = new LinkedHashMap<>();
+        for (int i = 0; i < animationPaths.size(); i++) {
+            animMap.put(i == 0 ? "main" : ("extra_" + i), animationPaths.get(i));
+        }
+        return buildYsmManifest(modelId, displayName, mainModelPath, armModelPath, texturePaths, animMap, List.of(), List.of());
+    }
+
+    public static String buildYsmManifest(String modelId, String displayName,
+                                          String mainModelPath, String armModelPath,
+                                          List<String> texturePaths,
+                                          Map<String, String> animationMap,
+                                          List<String> controllerPaths,
+                                          List<String> soundPaths) {
         JsonObject root = new JsonObject();
         root.addProperty("spec", 2);
 
@@ -45,12 +58,24 @@ public final class KilnYsmWriter {
         for (String t : texturePaths) textures.add(t);
         player.add("texture", textures);
 
-        if (!animationPaths.isEmpty()) {
+        if (animationMap != null && !animationMap.isEmpty()) {
             JsonObject anim = new JsonObject();
-            anim.addProperty("main", animationPaths.get(0));
+            for (var e : animationMap.entrySet()) {
+                anim.addProperty(e.getKey(), e.getValue());
+            }
             player.add("animation", anim);
         }
+        if (controllerPaths != null && !controllerPaths.isEmpty()) {
+            JsonArray ctrls = new JsonArray();
+            for (String cp : controllerPaths) ctrls.add(cp);
+            player.add("animation_controllers", ctrls);
+        }
         files.add("player", player);
+        if (soundPaths != null && !soundPaths.isEmpty()) {
+            JsonArray snds = new JsonArray();
+            for (String sp : soundPaths) snds.add(sp);
+            files.add("sounds", snds);
+        }
         root.add("files", files);
 
         // Preserve stable ID hint for downstream tools

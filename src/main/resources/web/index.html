@@ -39,7 +39,7 @@
 
   <section class="card">
     <div class="drop" id="drop">
-      <div id="dropText">Drop a <b>.ysm</b>, <b>.mxc</b>, or <b>.bbmodel</b> file here (or click to choose)</div>
+      <div id="dropText">Drop a <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b>, or <b>.glb</b> file here (or click to choose)</div>
       <div class="sub" id="picked"></div>
       <input type="file" id="fileInput" hidden/>
     </div>
@@ -49,6 +49,7 @@
         <option value="ysm-zip">Unencrypted YSM (.zip)</option>
         <option value="bbmodel">Blockbench (.bbmodel)</option>
         <option value="bedrock">Bedrock (.geo.json)</option>
+        <option value="blender">Blender bundle (.zip)</option>
       </select>
       <label><input type="checkbox" id="noRestore"/> <span id="noRestoreLabel">Skip geometry restore (raw assets)</span></label>
       <button class="primary" id="infoBtn" disabled>Inspect</button>
@@ -81,7 +82,7 @@
 const i18n = {
   en: {
     subtitle: "Unpack & restore YSM / MXC models to unencrypted YSM .zip or Blockbench .bbmodel",
-    drop: "Drop a <b>.ysm</b>, <b>.mxc</b>, or <b>.bbmodel</b> file here (or click to choose)",
+    drop: "Drop a <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b>, or <b>.glb</b> file here (or click to choose)",
     target: "Target:", noRestore: "Skip geometry restore (raw assets)",
     inspect: "Inspect", convert: "Convert", report: "Report", download: "Download",
     pluginTitle: "Bundled Blockbench YSM Plugin (ysm-utils, MIT)",
@@ -91,7 +92,7 @@ const i18n = {
   },
   zh: {
     subtitle: "将 YSM / MXC 解包还原为未加密 YSM .zip 或 Blockbench .bbmodel（支持 .bbmodel 导出未加密 YSM）",
-    drop: "拖入 <b>.ysm</b>、<b>.mxc</b> 或 <b>.bbmodel</b> 文件（或点击选择）",
+    drop: "拖入 <b>.ysm</b>、<b>.mxc</b>、<b>.bbmodel</b>、<b>.cpmmodel</b>、<b>.figura</b> 或 <b>.glb</b> 文件（或点击选择）",
     target: "输出格式：", noRestore: "跳过几何反推（仅提取素材）",
     inspect: "检视", convert: "开始转换", report: "诊断报告", download: "下载产物",
     pluginTitle: "内置 Blockbench YSM 插件（ysm-utils，MIT 开源）",
