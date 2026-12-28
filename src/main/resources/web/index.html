@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Kiln — KinemaMC Model Converter</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f1f5f9; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --border:#334155; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    .wrap { max-width:920px; margin:0 auto; padding:28px 20px 60px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:24px; }
+    h1 { margin:0; font-size:1.6rem; }
+    .sub { color:var(--muted); font-size:0.95rem; margin-top:4px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px; }
+    .drop { border:2px dashed var(--border); border-radius:10px; padding:34px 20px; text-align:center; cursor:pointer; transition:.15s; }
+    .drop:hover, .drop.drag { border-color:var(--accent); background:rgba(59,130,246,.08); }
+    .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:16px; }
+    select, button { background:#0b1220; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:.95rem; }
+    button.primary { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; font-weight:600; }
+    button.primary:disabled { opacity:.5; cursor:not-allowed; }
+    pre { background:#0b1220; border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; max-height:360px; font-size:.82rem; }
+    a { color:#60a5fa; text-decoration:none; }
+    a:hover { text-decoration:underline; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.78rem; background:rgba(34,197,94,.16); color:var(--ok); }
+    .warn { color:var(--warn); font-size:.88rem; }
+    ul.links { margin:8px 0 0; padding-left:18px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Kiln <span class="pill">Local 127.0.0.1</span></h1>
+      <div class="sub" id="subtitle">Unpack &amp; restore YSM / MXC models to unencrypted YSM .zip or Blockbench .bbmodel</div>
+    </div>
+    <button id="langBtn" type="button">中文</button>
+  </header>
+
+  <section class="card">
+    <div class="drop" id="drop">
+      <div id="dropText">Drop a <b>.ysm</b>, <b>.mxc</b>, or <b>.bbmodel</b> file here (or click to choose)</div>
+      <div class="sub" id="picked"></div>
+      <input type="file" id="fileInput" hidden/>
+    </div>
+    <div class="row">
+      <label id="targetLabel" for="target">Target:</label>
+      <select id="target">
+        <option value="ysm-zip">Unencrypted YSM (.zip)</option>
+        <option value="bbmodel">Blockbench (.bbmodel)</option>
+        <option value="bedrock">Bedrock (.geo.json)</option>
+      </select>
+      <label><input type="checkbox" id="noRestore"/> <span id="noRestoreLabel">Skip geometry restore (raw assets)</span></label>
+      <button class="primary" id="infoBtn" disabled>Inspect</button>
+      <button class="primary" id="convertBtn" disabled>Convert</button>
+    </div>
+  </section>
+
+  <section class="card" id="resultCard" hidden>
+    <div class="row" style="justify-content:space-between;margin-top:0;">
+      <strong id="resultTitle">Report</strong>
+      <a id="downloadLink" class="primary" hidden style="padding:8px 14px;background:var(--ok);color:#052e16;border-radius:8px;font-weight:700;">Download</a>
+    </div>
+    <pre id="output"></pre>
+  </section>
+
+  <section class="card">
+    <strong id="pluginTitle">Bundled Blockbench YSM Plugin (ysm-utils, MIT)</strong>
+    <p class="sub" id="pluginNote">Bundled with MIT License (Copyright (c) 2020 tartaric_acid). Update the plugin independently without updating Kiln.</p>
+    <div id="pluginStatus" class="sub" style="margin-top:8px;">Loading status...</div>
+    <div class="row">
+      <a id="pluginDownload" class="primary" href="/api/ysm-utils/download" download="ysm-utils.js" style="padding:8px 14px;background:var(--accent);color:#fff;border-radius:8px;font-weight:600;">Download ysm-utils.js</a>
+      <button id="pluginCheckBtn" type="button">Check Update</button>
+      <button id="pluginUpdateBtn" type="button">Update Plugin Only</button>
+      <button id="pluginResetBtn" type="button">Reset to Bundled</button>
+    </div>
+    <ul class="links" id="links"></ul>
+  </section>
+</div>
+<script>
+const i18n = {
+  en: {
+    subtitle: "Unpack & restore YSM / MXC models to unencrypted YSM .zip or Blockbench .bbmodel",
+    drop: "Drop a <b>.ysm</b>, <b>.mxc</b>, or <b>.bbmodel</b> file here (or click to choose)",
+    target: "Target:", noRestore: "Skip geometry restore (raw assets)",
+    inspect: "Inspect", convert: "Convert", report: "Report", download: "Download",
+    pluginTitle: "Bundled Blockbench YSM Plugin (ysm-utils, MIT)",
+    pluginNote: "Bundled with MIT License (Copyright (c) 2020 tartaric_acid). Update the plugin independently without updating Kiln.",
+    pluginDl: "Download ysm-utils.js", pluginCheck: "Check Update", pluginUpdate: "Update Plugin Only", pluginReset: "Reset to Bundled",
+    langBtn: "中文"
+  },
+  zh: {
+    subtitle: "将 YSM / MXC 解包还原为未加密 YSM .zip 或 Blockbench .bbmodel（支持 .bbmodel 导出未加密 YSM）",
+    drop: "拖入 <b>.ysm</b>、<b>.mxc</b> 或 <b>.bbmodel</b> 文件（或点击选择）",
+    target: "输出格式：", noRestore: "跳过几何反推（仅提取素材）",
+    inspect: "检视", convert: "开始转换", report: "诊断报告", download: "下载产物",
+    pluginTitle: "内置 Blockbench YSM 插件（ysm-utils，MIT 开源）",
+    pluginNote: "已随 MIT 许可内置（保留 Copyright (c) 2020 tartaric_acid）。插件支持独立更新，无需连同 Kiln 一起升级。",
+    pluginDl: "下载当前 ysm-utils.js", pluginCheck: "检查插件更新", pluginUpdate: "仅更新插件", pluginReset: "恢复内置版本",
+    langBtn: "English"
+  }
+};
+let lang = (navigator.language || "").startsWith("zh") ? "zh" : "en";
+let currentFile = null;
+const $ = id => document.getElementById(id);
+function applyLang() {
+  const t = i18n[lang];
+  $("subtitle").textContent = t.subtitle;
+  $("dropText").innerHTML = t.drop;
+  $("targetLabel").textContent = t.target;
+  $("noRestoreLabel").textContent = t.noRestore;
+  $("infoBtn").textContent = t.inspect;
+  $("convertBtn").textContent = t.convert;
+  $("resultTitle").textContent = t.report;
+  $("downloadLink").textContent = t.download;
+  $("pluginTitle").textContent = t.pluginTitle;
+  $("pluginNote").textContent = t.pluginNote;
+  $("pluginDownload").textContent = t.pluginDl;
+  $("pluginCheckBtn").textContent = t.pluginCheck;
+  $("pluginUpdateBtn").textContent = t.pluginUpdate;
+  $("pluginResetBtn").textContent = t.pluginReset;
+  $("langBtn").textContent = t.langBtn;
+}
+$("langBtn").onclick = () => { lang = lang === "en" ? "zh" : "en"; applyLang(); };
+applyLang();
+
+async function refreshPluginStatus() {
+  const s = await (await fetch("/api/ysm-utils/status")).json();
+  $("pluginStatus").textContent = `Active: ${s.activeTag} (${s.activeSource}) | Bundled: ${s.bundled ? s.bundled.tag : "none"} | Override: ${s.override ? s.override.tag : "none"}`;
+}
+refreshPluginStatus();
+$("pluginCheckBtn").onclick = async () => {
+  $("pluginStatus").textContent = "Checking upstream...";
+  const r = await (await fetch("/api/ysm-utils/check")).json();
+  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Active: ${r.activeTag} (${r.activeSource}) | Latest: ${r.latestTag} | Update available: ${r.updateAvailable}`;
+};
+$("pluginUpdateBtn").onclick = async () => {
+  $("pluginStatus").textContent = "Updating ysm-utils only (Kiln unchanged)...";
+  const r = await (await fetch("/api/ysm-utils/update", { method: "POST" })).json();
+  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Updated: ${r.activeTag} (${r.activeSource})`;
+};
+$("pluginResetBtn").onclick = async () => {
+  const r = await (await fetch("/api/ysm-utils/reset", { method: "POST" })).json();
+  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Reset to bundled: ${r.activeTag}`;
+};
+
+function pickFile(f) {
+  currentFile = f;
+  $("picked").textContent = f ? `${f.name} (${(f.size / 1024).toFixed(1)} KB)` : "";
+  $("infoBtn").disabled = !f;
+  $("convertBtn").disabled = !f;
+}
+$("drop").onclick = () => $("fileInput").click();
+$("fileInput").onchange = e => pickFile(e.target.files[0]);
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("drag"); };
+$("drop").ondragleave = () => $("drop").classList.remove("drag");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("drag"); if (e.dataTransfer.files[0]) pickFile(e.dataTransfer.files[0]); };
+
+$("infoBtn").onclick = async () => {
+  if (!currentFile) return;
+  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = "...";
+  const r = await fetch(`/api/info?name=${encodeURIComponent(currentFile.name)}`, { method: "POST", body: currentFile });
+  $("output").textContent = await r.text();
+};
+$("convertBtn").onclick = async () => {
+  if (!currentFile) return;
+  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = "...";
+  const url = `/api/convert?name=${encodeURIComponent(currentFile.name)}&target=${encodeURIComponent($("target").value)}&noRestore=${$("noRestore").checked}`;
+  const r = await fetch(url, { method: "POST", body: currentFile });
+  const data = await r.json();
+  $("output").textContent = JSON.stringify(data.report || data, null, 2);
+  if (data.downloadUrl) {
+    $("downloadLink").href = data.downloadUrl;
+    $("downloadLink").download = data.fileName;
+    $("downloadLink").hidden = false;
+  }
+};
+fetch("/api/ysm-utils-links").then(r => r.json()).then(list => {
+  $("links").innerHTML = list.map(it =>
+    `<li><a href="${it.url}" target="_blank" rel="noopener">${it.targetYsmVersion}</a> (${it.blockbenchSupport}) — ${it.note}</li>`
+  ).join("");
+});
+</script>
+</body>
+</html>

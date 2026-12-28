@@ -1,0 +1,93 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'dev.kinema.kiln'
+version = providers.gradleProperty('kilnVersion').get()
+
+def spmCoreVersion = providers.gradleProperty('spmCoreVersion').get()
+def spmCoreRepo = providers.gradleProperty('spmCoreRepo').getOrNull()
+def spmCoreCommit = providers.gradleProperty('spmCoreArtifactCommit').getOrNull()
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    withSourcesJar()
+}
+
+application {
+    mainClass = 'dev.kinema.kiln.KilnMain'
+    applicationName = 'kiln'
+}
+
+repositories {
+    if (spmCoreRepo != null && !spmCoreRepo.isBlank()) {
+        maven {
+            name = 'spmCoreLocal'
+            url = spmCoreRepo.startsWith('http') ? uri(spmCoreRepo) : file(spmCoreRepo).toURI()
+        }
+    } else if (spmCoreCommit != null && !spmCoreCommit.isBlank()) {
+        maven {
+            name = 'spmCorePinned'
+            url = uri("https://raw.githubusercontent.com/AIH-Interactive/spm-core/${spmCoreCommit}")
+            content { includeGroup 'dev.spm.core' }
+        }
+    } else {
+        mavenLocal {
+            content { includeGroup 'dev.spm.core' }
+        }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    implementation "dev.spm.core:api:${spmCoreVersion}"
+    implementation "dev.spm.core:codec:${spmCoreVersion}"
+    implementation "dev.spm.core:format-common:${spmCoreVersion}"
+    implementation "dev.spm.core:format-bedrock:${spmCoreVersion}"
+    implementation "dev.spm.core:format-bbmodel:${spmCoreVersion}"
+    implementation "dev.spm.core:format-ysm:${spmCoreVersion}"
+    implementation "dev.spm.core:format-mxc:${spmCoreVersion}"
+    implementation "dev.spm.core:format-cpm:${spmCoreVersion}"
+    implementation "dev.spm.core:format-figura:${spmCoreVersion}"
+    implementation "dev.spm.core:format-gltf:${spmCoreVersion}"
+    implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'io.airlift:aircompressor:0.27'
+
+    testImplementation platform('org.junit:junit-bom:5.12.1')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = 'Assembles a self-contained pure-Java 17 executable JAR.'
+    archiveClassifier = 'all'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes 'Main-Class': application.mainClass.get()
+        attributes 'Implementation-Title': 'Kiln'
+        attributes 'Implementation-Version': project.version.toString()
+    }
+    from sourceSets.main.output
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/versions/*/module-info.class', 'module-info.class'
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('fatJar')
+}
