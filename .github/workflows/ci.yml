@@ -59,12 +59,12 @@ jobs:
               }
           }
           "@ | Set-Content -Path $init -Encoding UTF8
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
             if ($attempt -eq 1) {
               .\gradlew.bat --no-daemon --init-script $init clean build
             } else {
-              Start-Sleep -Seconds ($attempt * 10)
-              .\gradlew.bat --no-daemon clean build
+              Start-Sleep -Seconds ($attempt * 20)
+              .\gradlew.bat --no-daemon --init-script $init clean build
             }
             if ($LASTEXITCODE -eq 0) { exit 0 }
           }

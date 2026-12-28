@@ -72,7 +72,7 @@ public final class KilnBlenderWriter {
                 Path.of("/opt/homebrew/bin/blender"),
                 Path.of("/usr/bin/blender"),
                 Path.of("/usr/local/bin/blender"),
-                Path.of("/snap/bin/blender")
+                Path.of("/opt/blender/blender")
         };
         for (Path p : common) {
             if (Files.isExecutable(p) && Files.isRegularFile(p)) return Optional.of(p);

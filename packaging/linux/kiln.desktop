@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kiln
+Comment=KinemaMC model unpacking, restoration & format converter
+Exec=kiln serve --open
+Terminal=false
+Categories=Graphics;3DGraphics;Utility;
+Keywords=minecraft;ysm;mxc;blockbench;blender;converter;

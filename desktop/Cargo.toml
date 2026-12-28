@@ -1,0 +1,12 @@
+[package]
+name = "kiln-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Optional native Rust GPUI desktop shell for Kiln (Windows DX11, macOS Metal, Linux Vulkan)"
+
+[dependencies]
+gpui = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15"
