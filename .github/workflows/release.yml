@@ -22,7 +22,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build and verify
-        run: ./gradlew --no-daemon clean build
+        run: |
+          cat > /tmp/ci-mirror.init.gradle <<'EOF'
+          gradle.allprojects {
+              repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+                      repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          EOF
+          for attempt in 1 2 3; do
+            if [ "$attempt" -eq 1 ]; then
+              ./gradlew --no-daemon --init-script /tmp/ci-mirror.init.gradle clean build && exit 0
+            else
+              sleep $((attempt * 10))
+              ./gradlew --no-daemon clean build && exit 0
+            fi
+          done
+          exit 1
 
       - name: Package release archive
         run: |
