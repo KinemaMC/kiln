@@ -275,19 +275,20 @@ public final class KilnRestore {
             double nx = nor[fv * 3], ny = nor[fv * 3 + 1], nz = nor[fv * 3 + 2];
             double nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
             if (nl < 0.5) continue;
-            N = new double[]{nx / nl, ny / nl, nz / nl};
+            double[] nCand = new double[]{nx / nl, ny / nl, nz / nl};
             double ex = pos[(fv + 1) * 3] - pos[fv * 3];
             double ey = pos[(fv + 1) * 3 + 1] - pos[fv * 3 + 1];
             double ez = pos[(fv + 1) * 3 + 2] - pos[fv * 3 + 2];
-            double d = ex * N[0] + ey * N[1] + ez * N[2];
-            ex -= d * N[0]; ey -= d * N[1]; ez -= d * N[2];
+            double d = ex * nCand[0] + ey * nCand[1] + ez * nCand[2];
+            ex -= d * nCand[0]; ey -= d * nCand[1]; ez -= d * nCand[2];
             double el = Math.sqrt(ex * ex + ey * ey + ez * ez);
             if (el < 1e-6) continue;
+            N = nCand;
             U = new double[]{ex / el, ey / el, ez / el};
             V = cross(N, U);
             break;
         }
-        if (N == null) return null;
+        if (N == null || U == null || V == null) return null;
 
         // Snap frame to world axes when already axis-aligned so Euler rotation stays exactly (0,0,0)
         boolean aligned = isAxis(U, 1e-3) && isAxis(V, 1e-3) && isAxis(N, 1e-3);
