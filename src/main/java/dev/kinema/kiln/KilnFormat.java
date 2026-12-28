@@ -41,6 +41,14 @@ public enum KilnFormat {
 
     public static KilnFormat detect(String fileName, byte[] head) {
         String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (head.length >= 8
+                && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB && (head[2] & 0xFF) == 0xBF
+                && head[3] == 'Y' && head[4] == 'S' && head[5] == 'G' && head[6] == 'P' && head[7] == '2') {
+            return MXC;
+        }
+        if (head.length >= 5 && head[0] == 'Y' && head[1] == 'S' && head[2] == 'G' && head[3] == 'P' && head[4] == '2') {
+            return MXC;
+        }
         if (head.length >= 7
                 && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB && (head[2] & 0xFF) == 0xBF
                 && head[3] == 'Y' && head[4] == 'S' && head[5] == 'G' && head[6] == 'P') {
@@ -50,9 +58,6 @@ public enum KilnFormat {
             int ver = ((head[4] & 0xFF) << 24) | ((head[5] & 0xFF) << 16) | ((head[6] & 0xFF) << 8) | (head[7] & 0xFF);
             if (ver == 1) return YSM_V1;
             if (ver == 2) return YSM_V2;
-        }
-        if (head.length >= 5 && head[0] == 'Y' && head[1] == 'S' && head[2] == 'G' && head[3] == 'P' && head[4] == '2') {
-            return MXC;
         }
         if (lower.endsWith(".mxc")) return MXC;
         if (lower.endsWith(".bbmodel")) return BBMODEL;

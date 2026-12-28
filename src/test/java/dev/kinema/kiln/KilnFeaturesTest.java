@@ -105,6 +105,8 @@ final class KilnFeaturesTest {
     }
 
     @Test void detectsPhase2AndPhase3FormatsAndGeneratesBlenderScript(@TempDir Path tmp) throws Exception {
+        assertEquals(KilnFormat.MXC, KilnFormat.detect("model.ysm.mxc", new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'Y', 'S', 'G', 'P', '2', 0x0A, 0x0A}));
+        assertEquals(KilnFormat.MXC, KilnFormat.detect("unknown.bin", new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'Y', 'S', 'G', 'P', '2'}));
         assertEquals(KilnFormat.CPM, KilnFormat.detect("a.cpmproject", new byte[]{'P', 'K', 3, 4}));
         assertEquals(KilnFormat.FIGURA, KilnFormat.detect("a.figura", new byte[]{'P', 'K', 3, 4}));
         assertEquals(KilnFormat.FIGURA, KilnFormat.detect("a.figura.zip", new byte[]{'P', 'K', 3, 4}));
