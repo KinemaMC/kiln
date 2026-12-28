@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | Descriptografia sem perdas | Projeto convertido | — | Bidirecional (`.bbmodel` → YSM sem criptografia) |
 | `.ysm` (v3 envelope) | Restauração e empacotamento | Reconstrução AABB/OBB | — | Bidirecional (saída sem criptografia) |
-| `.mxc` (YSGP2, 3.0) | Restauração e empacotamento | Reconstrução AABB/OBB | — | **Unidirecional** (sem `.bbmodel` → `.mxc`) |
-| `.bbmodel` | Exportar YSM sem criptografia | Direto | — | Apenas estrutura pública aberta |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | Geometria + animações + áudio/PBR/GUI/idioma | Reconstrução AABB/OBB + animações | — | **Unidirecional** (sem `.bbmodel` → `.mxc`) |
+| `.bbmodel` | Exportar YSM sem criptografia (dobra ossos aux.) | Direto | — | Apenas estrutura pública aberta |
 | Bedrock (`geo.json`) | Empacotado como YSM aberto | Conversão sem perdas | — | Formato aberto |
-| CPM / Figura | — | Alvo principal *(Fase 2)* | — | Ideal para Blockbench |
-| glTF / GLB | — | — | Alvo principal *(Fase 3)* | Ideal para Blender |
+| CPM / Figura | Suportado | Alvo principal | — | Ideal para Blockbench |
+| glTF / GLB | — | — | Alvo principal (`scene.glb` + `build_scene.py` + `.blend`) | Ideal para Blender |
 
 ## Plugin oficial do Blockbench (MIT integrado, atualização independente)
 
@@ -44,10 +44,10 @@ O Kiln inclui `ysm-utils.js` (`v2.5.2`) de [`YesSteveModel/YSM-Utils-Plugins`](h
 ## Uso
 
 ```text
-kiln unpack  -i <entrada> -o <saída> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <threads>]
+kiln unpack  -i <entrada|diretório> -o <saída> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <threads>] [--json]
 kiln export  -i <bbmodel> -o <saída> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <arquivo> [--json]
-kiln list    -i <diretório> [--json]
+kiln list    -i <diretório> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <caminho>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version

@@ -126,4 +126,75 @@ final class KilnFeaturesTest {
         assertEquals(1, KilnService.list(tmp, true).size());
         assertEquals(0, KilnService.list(tmp, false).size());
     }
+
+    @Test void endToEndFiguraZipAndGltfBlenderBundle(@TempDir Path tmp) throws Exception {
+        // 1. Minimal valid .figura.zip containing one .bbmodel and one Lua script
+        Path figZip = tmp.resolve("sample.figura.zip");
+        String bbJson = """
+                {
+                  "meta": {"format_version": "4.10", "model_format": "bedrock", "box_uv": false},
+                  "name": "sample",
+                  "resolution": {"width": 16, "height": 16},
+                  "elements": [{
+                    "name": "cube",
+                    "type": "cube",
+                    "from": [0, 0, 0],
+                    "to": [1, 1, 1],
+                    "origin": [0, 0, 0],
+                    "rotation": [0, 0, 0],
+                    "uuid": "00000000-0000-0000-0000-000000000001",
+                    "faces": {
+                      "north": {"uv": [0, 0, 1, 1], "texture": null},
+                      "east":  {"uv": [0, 0, 1, 1], "texture": null},
+                      "south": {"uv": [0, 0, 1, 1], "texture": null},
+                      "west":  {"uv": [0, 0, 1, 1], "texture": null},
+                      "up":    {"uv": [0, 0, 1, 1], "texture": null},
+                      "down":  {"uv": [0, 0, 1, 1], "texture": null}
+                    }
+                  }],
+                  "outliner": ["00000000-0000-0000-0000-000000000001"],
+                  "textures": [],
+                  "animations": []
+                }
+                """;
+        KilnYsmWriter.writeZip(figZip, Map.of(
+                "avatar.json", "{\"name\":\"sample\"}".getBytes(StandardCharsets.UTF_8),
+                "model.bbmodel", bbJson.getBytes(StandardCharsets.UTF_8),
+                "script.lua", "function events.tick() end\n".getBytes(StandardCharsets.UTF_8)
+        ));
+        KilnReport figRep = KilnService.unpack(figZip, tmp.resolve("fig-out"), KilnOptions.Target.BBMODEL, false);
+        assertEquals("figura", figRep.format);
+        assertTrue(figRep.outputPath.endsWith(".bbmodel"), () -> "expected .bbmodel output, got " + figRep.outputPath);
+        assertTrue(Files.isRegularFile(Path.of(figRep.outputPath)));
+        assertEquals(1, figRep.assets.getOrDefault("scripts", 0));
+
+        // 2. Minimal valid single-triangle .glb -> Blender project bundle
+        byte[] binData = new byte[36]; // 3 float3 positions
+        java.nio.ByteBuffer binBuf = java.nio.ByteBuffer.wrap(binData).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        binBuf.putFloat(0f).putFloat(0f).putFloat(0f)
+              .putFloat(1f).putFloat(0f).putFloat(0f)
+              .putFloat(0f).putFloat(1f).putFloat(0f);
+        String gltfJson = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":36}],"
+                + "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36}],"
+                + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}]}";
+        byte[] jsonBytes = gltfJson.getBytes(StandardCharsets.UTF_8);
+        int jsonPad = (4 - (jsonBytes.length % 4)) % 4;
+        byte[] paddedJson = Arrays.copyOf(jsonBytes, jsonBytes.length + jsonPad);
+        Arrays.fill(paddedJson, jsonBytes.length, paddedJson.length, (byte) ' ');
+        int totalLen = 12 + 8 + paddedJson.length + 8 + binData.length;
+        java.nio.ByteBuffer glb = java.nio.ByteBuffer.allocate(totalLen).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        glb.putInt(0x46546C67).putInt(2).putInt(totalLen);
+        glb.putInt(paddedJson.length).putInt(0x4E4F534A).put(paddedJson);
+        glb.putInt(binData.length).putInt(0x004E4942).put(binData);
+        Path glbPath = tmp.resolve("tri.glb");
+        Files.write(glbPath, glb.array());
+
+        KilnReport gltfRep = KilnService.unpack(glbPath, tmp.resolve("gltf-out"), KilnOptions.Target.BLENDER, false);
+        assertEquals("gltf", gltfRep.format);
+        assertEquals("blender", gltfRep.target);
+        assertTrue(Files.isRegularFile(tmp.resolve("gltf-out").resolve("tri").resolve("scene.glb")));
+        assertTrue(Files.isRegularFile(tmp.resolve("gltf-out").resolve("tri").resolve("build_scene.py")));
+        assertTrue(Files.isRegularFile(tmp.resolve("gltf-out").resolve("tri").resolve("_kiln").resolve("report.json")));
+    }
 }

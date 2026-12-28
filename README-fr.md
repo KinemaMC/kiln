@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | Déchiffrement sans perte | Projet converti | — | Bidirectionnel (`.bbmodel` → YSM non chiffré) |
 | `.ysm` (v3 envelope) | Restauration et empaquetage | Reconstruction AABB/OBB | — | Bidirectionnel (export non chiffré) |
-| `.mxc` (YSGP2, 3.0) | Restauration et empaquetage | Reconstruction AABB/OBB | — | **Unidirectionnel** (pas de `.bbmodel` → `.mxc`) |
-| `.bbmodel` | Export YSM non chiffré | Direct | — | Format public non chiffré uniquement |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | Géométrie + animations + audio/PBR/GUI/langues | Reconstruction AABB/OBB + animations | — | **Unidirectionnel** (pas de `.bbmodel` → `.mxc`) |
+| `.bbmodel` | Export YSM non chiffré (fusion os auxiliaires) | Direct | — | Format public non chiffré uniquement |
 | Bedrock (`geo.json`) | Empaqueté en YSM non chiffré | Conversion sans perte | — | Format ouvert |
-| CPM / Figura | — | Cible principale *(Phase 2)* | — | Adapté à Blockbench |
-| glTF / GLB | — | — | Cible principale *(Phase 3)* | Adapté à Blender |
+| CPM / Figura | Pris en charge | Cible principale | — | Adapté à Blockbench |
+| glTF / GLB | — | — | Cible principale (`scene.glb` + `build_scene.py` + `.blend`) | Adapté à Blender |
 
 ## Plugin officiel Blockbench (MIT intégré, mise à jour indépendante)
 
@@ -44,10 +44,10 @@ Kiln embarque `ysm-utils.js` (`v2.5.2`) de [`YesSteveModel/YSM-Utils-Plugins`](h
 ## Utilisation
 
 ```text
-kiln unpack  -i <entrée> -o <sortie> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <threads>]
+kiln unpack  -i <entrée|répertoire> -o <sortie> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <threads>] [--json]
 kiln export  -i <bbmodel> -o <sortie> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <fichier> [--json]
-kiln list    -i <répertoire> [--json]
+kiln list    -i <répertoire> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <chemin>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version

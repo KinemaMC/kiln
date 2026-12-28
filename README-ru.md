@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | Расшифровка без потерь | Конвертированный проект | — | Двустороннее (`.bbmodel` → незашифрованный YSM) |
 | `.ysm` (v3 envelope) | Восстановление и упаковка | Восстановление AABB/OBB | — | Двустороннее (экспорт без шифрования) |
-| `.mxc` (YSGP2, 3.0) | Восстановление и упаковка | Восстановление AABB/OBB | — | **Одностороннее** (без `.bbmodel` → `.mxc`) |
-| `.bbmodel` | Экспорт незашифрованного YSM | Напрямую | — | Только открытая структура |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | Геометрия + анимации + аудио/PBR/GUI/языки | Восстановление AABB/OBB + анимации | — | **Одностороннее** (без `.bbmodel` → `.mxc`) |
+| `.bbmodel` | Экспорт незашифрованного YSM (свёртка костей) | Напрямую | — | Только открытая структура |
 | Bedrock (`geo.json`) | Упаковка в незашифрованный YSM | Без потерь | — | Открытый формат |
-| CPM / Figura | — | Основная цель *(Этап 2)* | — | Подходит для Blockbench |
-| glTF / GLB | — | — | Основная цель *(Этап 3)* | Подходит для Blender |
+| CPM / Figura | Поддерживается | Основная цель | — | Подходит для Blockbench |
+| glTF / GLB | — | — | Основная цель (`scene.glb` + `build_scene.py` + `.blend`) | Подходит для Blender |
 
 ## Официальный плагин Blockbench (MIT, встроен с независимым обновлением)
 
@@ -44,10 +44,10 @@ Kiln включает `ysm-utils.js` (`v2.5.2`) из [`YesSteveModel/YSM-Utils-P
 ## Использование
 
 ```text
-kiln unpack  -i <вход> -o <выход> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <потоки>]
+kiln unpack  -i <вход|каталог> -o <выход> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <потоки>] [--json]
 kiln export  -i <bbmodel> -o <выход> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <файл> [--json]
-kiln list    -i <каталог> [--json]
+kiln list    -i <каталог> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <путь>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version

@@ -2,7 +2,7 @@
 
 ## Upstream Dependencies
 
-- Format decoding & host-neutral model representation (`dev.spm.core:*`): consumed from [`AIH-Interactive/spm-core`](https://github.com/AIH-Interactive/spm-core) at pinned release `1.4.13` (artifact commit `008617bb09bf20fd6f1a9fe046de8fa8cf4d552d`).
+- Format decoding & host-neutral model representation (`dev.spm.core:*`): consumed from [`AIH-Interactive/spm-core`](https://github.com/AIH-Interactive/spm-core) at pinned release `1.4.14` (artifact commit `19bac0f813c47a1ef7f94f68a07379d8cc9a5ea5`).
 - External runtime libraries resolved transitively: `com.google.code.gson:gson`, `io.airlift:aircompressor`.
 - Test framework: `org.junit.jupiter:junit-jupiter`.
 - WebUI server: JDK standard library `com.sun.net.httpserver.HttpServer` (zero extra web dependencies).

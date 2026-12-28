@@ -2,6 +2,7 @@
 build/
 out/
 dist/
+desktop/target/
 *.log
 *.iml
 .idea/

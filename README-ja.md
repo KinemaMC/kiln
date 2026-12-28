@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | 可逆復号・再パッケージ | 変換プロジェクト | — | 双方向 (`.bbmodel` → 非暗号化 YSM) |
 | `.ysm` (v3 envelope) | 復元・再パッケージ | AABB/OBB 形状復元 | — | 双方向 (出力は非暗号化 YSM) |
-| `.mxc` (YSGP2, 3.0) | 復元・再パッケージ | AABB/OBB 形状復元 | — | **片方向** (`.bbmodel` → `.mxc` 非対応) |
-| `.bbmodel` | 非暗号化 YSM 出力 | パススルー | — | 公開非暗号化レイアウトのみ |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | 形状 + アニメ + 音声/PBR/GUI/言語 | AABB/OBB 形状復元 + アニメ | — | **片方向** (`.bbmodel` → `.mxc` 非対応) |
+| `.bbmodel` | 非暗号化 YSM 出力（補助ボーン統合） | パススルー | — | 公開非暗号化レイアウトのみ |
 | Bedrock (`geo.json`) | 非暗号化 YSM 化 | 可逆変換 | — | 公開形式 |
-| CPM / Figura | — | メインターゲット *(Phase 2)* | — | ボクセル/ボーン系は Blockbench 向け |
-| glTF / GLB | — | — | メインターゲット *(Phase 3)* | スキンメッシュ/PBR は Blender 向け |
+| CPM / Figura | 対応 | メインターゲット | — | ボクセル/ボーン系は Blockbench 向け |
+| glTF / GLB | — | — | メインターゲット (`scene.glb` + `build_scene.py` + 任意 `.blend`) | スキンメッシュ/PBR は Blender 向け |
 
 > **復元精度について**: コンパイル済み `.ysm` v3 や `.mxc` ではキューブパラメータが頂点・面へベイクされています。Kiln はボーン階層・ピボット・初期回転・テクスチャサイズを直接読み込み、AABB / OBB および面 UV を復元します。可逆復元できない要素（`format=1` スクリプト IR やフォールバック面など）は `_kiln/report.json` に明記されます。
 
@@ -46,10 +46,10 @@ Kiln は [`YesSteveModel/YSM-Utils-Plugins`](https://github.com/YesSteveModel/YS
 ## 使い方
 
 ```text
-kiln unpack  -i <入力> -o <出力> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <スレッド数>]
+kiln unpack  -i <入力|ディレクトリ> -o <出力> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <スレッド数>] [--json]
 kiln export  -i <bbmodel> -o <出力> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <ファイル> [--json]
-kiln list    -i <ディレクトリ> [--json]
+kiln list    -i <ディレクトリ> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <パス>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version

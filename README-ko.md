@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | 무손실 복호화 및 재패키징 | 변환된 프로젝트 | — | 양방향 (`.bbmodel` → 비암호화 YSM) |
 | `.ysm` (v3 envelope) | 복원 후 재패키징 | AABB/OBB 기하 복원 | — | 양방향 (출력은 비암호화 YSM) |
-| `.mxc` (YSGP2, 3.0) | 복원 후 재패키징 | AABB/OBB 기하 복원 | — | **단방향** (`.bbmodel` → `.mxc` 미지원) |
-| `.bbmodel` | 비암호화 YSM 내보내기 | 패스스루 | — | 공개 비암호화 구조만 생성 |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | 기하 + 애니메이션 + 오디오/PBR/GUI/언어 | AABB/OBB 복원 + 애니메이션 | — | **단방향** (`.bbmodel` → `.mxc` 미지원) |
+| `.bbmodel` | 비암호화 YSM 내보내기(보조 본 병합) | 패스스루 | — | 공개 비암호화 구조만 생성 |
 | Bedrock (`geo.json`) | 비암호화 YSM 패키징 | 무손실 변환 | — | 공개 포맷 |
-| CPM / Figura | — | 주요 대상 *(Phase 2)* | — | Blockbench에 적합 |
-| glTF / GLB | — | — | 주요 대상 *(Phase 3)* | Blender에 적합 |
+| CPM / Figura | 지원 | 주요 대상 | — | Blockbench에 적합 |
+| glTF / GLB | — | — | 주요 대상 (`scene.glb` + `build_scene.py` + 선택 `.blend`) | Blender에 적합 |
 
 ## 공식 Blockbench YSM 플러그인 (MIT 내장, 개별 업데이트 지원)
 
@@ -44,10 +44,10 @@ Kiln은 [`YesSteveModel/YSM-Utils-Plugins`](https://github.com/YesSteveModel/YSM
 ## 사용법
 
 ```text
-kiln unpack  -i <입력> -o <출력> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <스레드>]
+kiln unpack  -i <입력|디렉터리> -o <출력> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <스레드>] [--json]
 kiln export  -i <bbmodel> -o <출력> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <파일> [--json]
-kiln list    -i <디렉터리> [--json]
+kiln list    -i <디렉터리> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <경로>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version

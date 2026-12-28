@@ -31,11 +31,11 @@
 |---|---|---|---|---|
 | `.ysm` (v1 / v2) | Descifrado y reempaquetado sin pérdida | Proyecto convertido | — | Bidireccional (`.bbmodel` → YSM sin cifrar) |
 | `.ysm` (v3 envelope) | Restaurado y reempaquetado | Reconstrucción AABB/OBB | — | Bidireccional (salida sin cifrar) |
-| `.mxc` (YSGP2, 3.0) | Restaurado y reempaquetado | Reconstrucción AABB/OBB | — | **Unidireccional** (sin `.bbmodel` → `.mxc`) |
-| `.bbmodel` | Exportar YSM sin cifrar | Directo | — | Solo estructura pública sin cifrar |
+| `.mxc` (`<BOM>YSGP2`, 3.0) | Geometría + animaciones + audio/PBR/GUI/idioma | Reconstrucción AABB/OBB + animaciones | — | **Unidireccional** (sin `.bbmodel` → `.mxc`) |
+| `.bbmodel` | Exportar YSM sin cifrar (pliega huesos auxiliares) | Directo | — | Solo estructura pública sin cifrar |
 | Bedrock (`geo.json`) | Empaquetado como YSM sin cifrar | Conversión sin pérdida | — | Formato abierto |
-| CPM / Figura | — | Destino principal *(Fase 2)* | — | Ideal para Blockbench |
-| glTF / GLB | — | — | Destino principal *(Fase 3)* | Ideal para Blender |
+| CPM / Figura | Soportado | Destino principal | — | Ideal para Blockbench |
+| glTF / GLB | — | — | Destino principal (`scene.glb` + `build_scene.py` + `.blend` opcional) | Ideal para Blender |
 
 ## Plugin oficial de Blockbench (MIT integrado, actualizable por separado)
 
@@ -44,10 +44,10 @@ Kiln integra `ysm-utils.js` (`v2.5.2`) de [`YesSteveModel/YSM-Utils-Plugins`](ht
 ## Uso
 
 ```text
-kiln unpack  -i <entrada> -o <salida> [--to ysm-zip|ysm-dir|bbmodel|bedrock] [--no-restore] [--json] [-j <hilos>]
+kiln unpack  -i <entrada|directorio> -o <salida> [--to ysm-zip|ysm-dir|bbmodel|bedrock|blender] [--no-restore] [-j <hilos>] [--json]
 kiln export  -i <bbmodel> -o <salida> --to ysm-zip|ysm-dir [--json]
 kiln info    -i <archivo> [--json]
-kiln list    -i <directorio> [--json]
+kiln list    -i <directorio> [--no-recursive] [--json]
 kiln plugin  status|check|update [--tag <tag>]|export -o <ruta>|reset [--json]
 kiln serve   [--host 127.0.0.1] [--port 7890] [--open]
 kiln --version
