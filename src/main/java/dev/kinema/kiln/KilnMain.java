@@ -137,8 +137,8 @@ public final class KilnMain {
                     server.start();
                     String url = "http://" + host + ":" + port + "/";
                     System.out.println("Kiln WebUI listening at " + url + " (Ctrl+C to stop)");
-                    if (open && Desktop.isDesktopSupported()) {
-                        try { Desktop.getDesktop().browse(URI.create(url)); } catch (Exception ignored) {}
+                    if (open) {
+                        openBrowser(url);
                     }
                     Thread.currentThread().join();
                     return 0;
@@ -204,6 +204,25 @@ public final class KilnMain {
                 Bundled MIT plugin: ysm-utils (independently updatable without updating Kiln):
                   %s
                 """.formatted(KilnOptions.VERSION, KilnOptions.YSM_UTILS_REPO));
+    }
+
+    private static void openBrowser(String url) {
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+            try {
+                Desktop.getDesktop().browse(URI.create(url));
+                return;
+            } catch (Exception ignored) {}
+        }
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        try {
+            if (os.contains("mac")) {
+                new ProcessBuilder("open", url).start();
+            } else if (os.contains("win")) {
+                new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start();
+            } else {
+                new ProcessBuilder("xdg-open", url).start();
+            }
+        } catch (Exception ignored) {}
     }
 
     private static boolean hasFlag(String[] args, String... names) {

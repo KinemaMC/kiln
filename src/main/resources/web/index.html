@@ -7,23 +7,22 @@
   <style>
     :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f1f5f9; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --border:#334155; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-    .wrap { max-width:920px; margin:0 auto; padding:28px 20px 60px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:24px; }
+    body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC","Noto Sans CJK JP","Noto Sans CJK KR",sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    .wrap { max-width:940px; margin:0 auto; padding:28px 20px 60px; }
+    header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:24px; flex-wrap:wrap; }
     h1 { margin:0; font-size:1.6rem; }
     .sub { color:var(--muted); font-size:0.95rem; margin-top:4px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px; }
     .drop { border:2px dashed var(--border); border-radius:10px; padding:34px 20px; text-align:center; cursor:pointer; transition:.15s; }
     .drop:hover, .drop.drag { border-color:var(--accent); background:rgba(59,130,246,.08); }
     .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:16px; }
-    select, button { background:#0b1220; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:.95rem; }
-    button.primary { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; font-weight:600; }
+    select, button { background:#0b1220; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:.95rem; cursor:pointer; }
+    button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
     button.primary:disabled { opacity:.5; cursor:not-allowed; }
-    pre { background:#0b1220; border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; max-height:360px; font-size:.82rem; }
+    pre { background:#0b1220; border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; max-height:380px; font-size:.82rem; }
     a { color:#60a5fa; text-decoration:none; }
     a:hover { text-decoration:underline; }
     .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:.78rem; background:rgba(34,197,94,.16); color:var(--ok); }
-    .warn { color:var(--warn); font-size:.88rem; }
     ul.links { margin:8px 0 0; padding-left:18px; }
   </style>
 </head>
@@ -31,49 +30,58 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Kiln <span class="pill">Local 127.0.0.1</span></h1>
-      <div class="sub" id="subtitle">Unpack &amp; restore YSM / MXC models to unencrypted YSM .zip or Blockbench .bbmodel</div>
+      <h1>Kiln <span class="pill" id="localBadge">Local 127.0.0.1</span></h1>
+      <div class="sub" id="subtitle"></div>
     </div>
-    <button id="langBtn" type="button">中文</button>
+    <select id="langSelect" aria-label="Language">
+      <option value="en">English</option>
+      <option value="zh">简体中文</option>
+      <option value="ja">日本語</option>
+      <option value="es">Español</option>
+      <option value="ko">한국어</option>
+      <option value="ru">Русский</option>
+      <option value="fr">Français</option>
+      <option value="pt">Português</option>
+    </select>
   </header>
 
   <section class="card">
     <div class="drop" id="drop">
-      <div id="dropText">Drop a <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b>, or <b>.glb</b> file here (or click to choose)</div>
+      <div id="dropText"></div>
       <div class="sub" id="picked"></div>
       <input type="file" id="fileInput" hidden/>
     </div>
     <div class="row">
-      <label id="targetLabel" for="target">Target:</label>
+      <label id="targetLabel" for="target"></label>
       <select id="target">
-        <option value="ysm-zip">Unencrypted YSM (.zip)</option>
-        <option value="bbmodel">Blockbench (.bbmodel)</option>
-        <option value="bedrock">Bedrock (.geo.json)</option>
-        <option value="blender">Blender bundle (.zip)</option>
+        <option value="ysm-zip" id="optYsmZip"></option>
+        <option value="bbmodel" id="optBbmodel"></option>
+        <option value="bedrock" id="optBedrock"></option>
+        <option value="blender" id="optBlender"></option>
       </select>
-      <label><input type="checkbox" id="noRestore"/> <span id="noRestoreLabel">Skip geometry restore (raw assets)</span></label>
-      <button class="primary" id="infoBtn" disabled>Inspect</button>
-      <button class="primary" id="convertBtn" disabled>Convert</button>
+      <label><input type="checkbox" id="noRestore"/> <span id="noRestoreLabel"></span></label>
+      <button class="primary" id="infoBtn" disabled></button>
+      <button class="primary" id="convertBtn" disabled></button>
     </div>
   </section>
 
   <section class="card" id="resultCard" hidden>
     <div class="row" style="justify-content:space-between;margin-top:0;">
-      <strong id="resultTitle">Report</strong>
-      <a id="downloadLink" class="primary" hidden style="padding:8px 14px;background:var(--ok);color:#052e16;border-radius:8px;font-weight:700;">Download</a>
+      <strong id="resultTitle"></strong>
+      <a id="downloadLink" class="primary" hidden style="padding:8px 14px;background:var(--ok);color:#052e16;border-radius:8px;font-weight:700;"></a>
     </div>
     <pre id="output"></pre>
   </section>
 
   <section class="card">
-    <strong id="pluginTitle">Bundled Blockbench YSM Plugin (ysm-utils, MIT)</strong>
-    <p class="sub" id="pluginNote">Bundled with MIT License (Copyright (c) 2020 tartaric_acid). Update the plugin independently without updating Kiln.</p>
-    <div id="pluginStatus" class="sub" style="margin-top:8px;">Loading status...</div>
+    <strong id="pluginTitle"></strong>
+    <p class="sub" id="pluginNote"></p>
+    <div id="pluginStatus" class="sub" style="margin-top:8px;"></div>
     <div class="row">
-      <a id="pluginDownload" class="primary" href="/api/ysm-utils/download" download="ysm-utils.js" style="padding:8px 14px;background:var(--accent);color:#fff;border-radius:8px;font-weight:600;">Download ysm-utils.js</a>
-      <button id="pluginCheckBtn" type="button">Check Update</button>
-      <button id="pluginUpdateBtn" type="button">Update Plugin Only</button>
-      <button id="pluginResetBtn" type="button">Reset to Bundled</button>
+      <a id="pluginDownload" class="primary" href="/api/ysm-utils/download" download="ysm-utils.js" style="padding:8px 14px;background:var(--accent);color:#fff;border-radius:8px;font-weight:600;"></a>
+      <button id="pluginCheckBtn" type="button"></button>
+      <button id="pluginUpdateBtn" type="button"></button>
+      <button id="pluginResetBtn" type="button"></button>
     </div>
     <ul class="links" id="links"></ul>
   </section>
@@ -81,34 +89,207 @@
 <script>
 const i18n = {
   en: {
-    subtitle: "Unpack & restore YSM / MXC models to unencrypted YSM .zip or Blockbench .bbmodel",
+    local: "Local 127.0.0.1",
+    subtitle: "Unpack & restore YSM / MXC / CPM / Figura / glTF models to unencrypted YSM, Blockbench, or Blender",
     drop: "Drop a <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b>, or <b>.glb</b> file here (or click to choose)",
-    target: "Target:", noRestore: "Skip geometry restore (raw assets)",
+    target: "Target:",
+    optYsmZip: "Unencrypted YSM (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Blender bundle (.zip)",
+    noRestore: "Skip geometry restore (raw assets)",
     inspect: "Inspect", convert: "Convert", report: "Report", download: "Download",
     pluginTitle: "Bundled Blockbench YSM Plugin (ysm-utils, MIT)",
     pluginNote: "Bundled with MIT License (Copyright (c) 2020 tartaric_acid). Update the plugin independently without updating Kiln.",
     pluginDl: "Download ysm-utils.js", pluginCheck: "Check Update", pluginUpdate: "Update Plugin Only", pluginReset: "Reset to Bundled",
-    langBtn: "中文"
+    loading: "Loading status...", checking: "Checking upstream...", updating: "Updating ysm-utils only (Kiln unchanged)...",
+    statusFmt: (s) => `Active: ${s.activeTag} (${s.activeSource}) | Bundled: ${s.bundled ? s.bundled.tag : "none"} | Override: ${s.override ? s.override.tag : "none"}`,
+    checkFmt: (r) => `Active: ${r.activeTag} (${r.activeSource}) | Latest: ${r.latestTag} | Update available: ${r.updateAvailable}`,
+    updatedFmt: (r) => `Updated: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `Reset to bundled: ${r.activeTag}`,
+    errorFmt: (m) => `Error: ${m}`,
+    working: "Working..."
   },
   zh: {
-    subtitle: "将 YSM / MXC 解包还原为未加密 YSM .zip 或 Blockbench .bbmodel（支持 .bbmodel 导出未加密 YSM）",
+    local: "本地 127.0.0.1",
+    subtitle: "将 YSM / MXC / CPM / Figura / glTF 解包还原为未加密 YSM、Blockbench 或 Blender 工程",
     drop: "拖入 <b>.ysm</b>、<b>.mxc</b>、<b>.bbmodel</b>、<b>.cpmmodel</b>、<b>.figura</b> 或 <b>.glb</b> 文件（或点击选择）",
-    target: "输出格式：", noRestore: "跳过几何反推（仅提取素材）",
+    target: "输出格式：",
+    optYsmZip: "未加密 YSM (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Blender 工程包 (.zip)",
+    noRestore: "跳过几何反推（仅提取素材）",
     inspect: "检视", convert: "开始转换", report: "诊断报告", download: "下载产物",
     pluginTitle: "内置 Blockbench YSM 插件（ysm-utils，MIT 开源）",
     pluginNote: "已随 MIT 许可内置（保留 Copyright (c) 2020 tartaric_acid）。插件支持独立更新，无需连同 Kiln 一起升级。",
     pluginDl: "下载当前 ysm-utils.js", pluginCheck: "检查插件更新", pluginUpdate: "仅更新插件", pluginReset: "恢复内置版本",
-    langBtn: "English"
+    loading: "正在读取状态...", checking: "正在检查上游版本...", updating: "仅更新 ysm-utils（不影响 Kiln 本体）...",
+    statusFmt: (s) => `当前生效：${s.activeTag}（${s.activeSource}）｜ 内置：${s.bundled ? s.bundled.tag : "无"} ｜ 覆盖：${s.override ? s.override.tag : "无"}`,
+    checkFmt: (r) => `当前：${r.activeTag}（${r.activeSource}）｜ 最新：${r.latestTag} ｜ 可更新：${r.updateAvailable ? "是" : "否"}`,
+    updatedFmt: (r) => `已更新至：${r.activeTag}（${r.activeSource}）`,
+    resetFmt: (r) => `已恢复内置版本：${r.activeTag}`,
+    errorFmt: (m) => `错误：${m}`,
+    working: "处理中..."
+  },
+  ja: {
+    local: "ローカル 127.0.0.1",
+    subtitle: "YSM / MXC / CPM / Figura / glTF モデルを非暗号化 YSM、Blockbench、Blender へ展開・復元",
+    drop: "<b>.ysm</b>、<b>.mxc</b>、<b>.bbmodel</b>、<b>.cpmmodel</b>、<b>.figura</b>、<b>.glb</b> ファイルをドロップ（またはクリックして選択）",
+    target: "出力形式：",
+    optYsmZip: "非暗号化 YSM (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Blender バンドル (.zip)",
+    noRestore: "ジオメトリ復元をスキップ（素材のみ抽出）",
+    inspect: "確認", convert: "変換", report: "診断レポート", download: "ダウンロード",
+    pluginTitle: "同梱 Blockbench YSM プラグイン（ysm-utils, MIT）",
+    pluginNote: "MIT ライセンス（Copyright (c) 2020 tartaric_acid）で同梱。Kiln 本体を更新せずにプラグインのみ独立更新できます。",
+    pluginDl: "ysm-utils.js を保存", pluginCheck: "更新を確認", pluginUpdate: "プラグインのみ更新", pluginReset: "同梱版に戻す",
+    loading: "状態を読み込み中...", checking: "上流を確認中...", updating: "ysm-utils のみ更新中...",
+    statusFmt: (s) => `有効: ${s.activeTag} (${s.activeSource}) | 同梱: ${s.bundled ? s.bundled.tag : "なし"} | 上書き: ${s.override ? s.override.tag : "なし"}`,
+    checkFmt: (r) => `有効: ${r.activeTag} (${r.activeSource}) | 最新: ${r.latestTag} | 更新あり: ${r.updateAvailable ? "はい" : "いいえ"}`,
+    updatedFmt: (r) => `更新完了: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `同梱版に復元しました: ${r.activeTag}`,
+    errorFmt: (m) => `エラー: ${m}`,
+    working: "処理中..."
+  },
+  es: {
+    local: "Local 127.0.0.1",
+    subtitle: "Desempaqueta y restaura modelos YSM / MXC / CPM / Figura / glTF a YSM sin cifrar, Blockbench o Blender",
+    drop: "Suelta un archivo <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b> o <b>.glb</b> aquí (o haz clic)",
+    target: "Salida:",
+    optYsmZip: "YSM sin cifrar (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Paquete Blender (.zip)",
+    noRestore: "Omitir restauración geométrica (solo recursos)",
+    inspect: "Inspeccionar", convert: "Convertir", report: "Informe", download: "Descargar",
+    pluginTitle: "Complemento YSM para Blockbench incluido (ysm-utils, MIT)",
+    pluginNote: "Incluido bajo licencia MIT (Copyright (c) 2020 tartaric_acid). Actualizable de forma independiente sin actualizar Kiln.",
+    pluginDl: "Descargar ysm-utils.js", pluginCheck: "Buscar actualización", pluginUpdate: "Actualizar solo complemento", pluginReset: "Restaurar incluido",
+    loading: "Cargando estado...", checking: "Consultando versión...", updating: "Actualizando solo ysm-utils...",
+    statusFmt: (s) => `Activo: ${s.activeTag} (${s.activeSource}) | Incluido: ${s.bundled ? s.bundled.tag : "ninguno"} | Override: ${s.override ? s.override.tag : "ninguno"}`,
+    checkFmt: (r) => `Activo: ${r.activeTag} (${r.activeSource}) | Última: ${r.latestTag} | Actualización disponible: ${r.updateAvailable ? "Sí" : "No"}`,
+    updatedFmt: (r) => `Actualizado: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `Restaurado al incluido: ${r.activeTag}`,
+    errorFmt: (m) => `Error: ${m}`,
+    working: "Procesando..."
+  },
+  ko: {
+    local: "로컬 127.0.0.1",
+    subtitle: "YSM / MXC / CPM / Figura / glTF 모델을 비암호화 YSM, Blockbench 또는 Blender로 추출·복원",
+    drop: "<b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b>, <b>.glb</b> 파일을 끌어오거나 클릭하여 선택",
+    target: "출력 형식:",
+    optYsmZip: "비암호화 YSM (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Blender 번들 (.zip)",
+    noRestore: "지오메트리 복원 건너뛰기 (원본 리소스만 추출)",
+    inspect: "검사", convert: "변환", report: "진단 보고서", download: "다운로드",
+    pluginTitle: "내장 Blockbench YSM 플러그인 (ysm-utils, MIT)",
+    pluginNote: "MIT 라이선스(Copyright (c) 2020 tartaric_acid)로 내장됨. Kiln 업데이트 없이 플러그인만 독립적으로 업데이트할 수 있습니다.",
+    pluginDl: "ysm-utils.js 다운로드", pluginCheck: "업데이트 확인", pluginUpdate: "플러그인만 업데이트", pluginReset: "내장 버전으로 복원",
+    loading: "상태 불러오는 중...", checking: "최신 버전 확인 중...", updating: "ysm-utils만 업데이트 중...",
+    statusFmt: (s) => `활성: ${s.activeTag} (${s.activeSource}) | 내장: ${s.bundled ? s.bundled.tag : "없음"} | 재정의: ${s.override ? s.override.tag : "없음"}`,
+    checkFmt: (r) => `활성: ${r.activeTag} (${r.activeSource}) | 최신: ${r.latestTag} | 업데이트 가능: ${r.updateAvailable ? "예" : "아니요"}`,
+    updatedFmt: (r) => `업데이트됨: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `내장 버전으로 복원됨: ${r.activeTag}`,
+    errorFmt: (m) => `오류: ${m}`,
+    working: "처리 중..."
+  },
+  ru: {
+    local: "Локально 127.0.0.1",
+    subtitle: "Распаковка и восстановление моделей YSM / MXC / CPM / Figura / glTF в незашифрованный YSM, Blockbench или Blender",
+    drop: "Перетащите файл <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b> или <b>.glb</b> сюда (или нажмите)",
+    target: "Формат:",
+    optYsmZip: "Незашифрованный YSM (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Пакет Blender (.zip)",
+    noRestore: "Пропустить восстановление геометрии (только ресурсы)",
+    inspect: "Проверить", convert: "Конвертировать", report: "Отчёт", download: "Скачать",
+    pluginTitle: "Встроенный плагин Blockbench YSM (ysm-utils, MIT)",
+    pluginNote: "Встроен по лицензии MIT (Copyright (c) 2020 tartaric_acid). Обновляется независимо от Kiln.",
+    pluginDl: "Скачать ysm-utils.js", pluginCheck: "Проверить обновление", pluginUpdate: "Обновить только плагин", pluginReset: "Сбросить к встроенной",
+    loading: "Загрузка статуса...", checking: "Проверка обновлений...", updating: "Обновление только ysm-utils...",
+    statusFmt: (s) => `Активна: ${s.activeTag} (${s.activeSource}) | Встроенная: ${s.bundled ? s.bundled.tag : "нет"} | Override: ${s.override ? s.override.tag : "нет"}`,
+    checkFmt: (r) => `Активна: ${r.activeTag} (${r.activeSource}) | Последняя: ${r.latestTag} | Доступно обновление: ${r.updateAvailable ? "Да" : "Нет"}`,
+    updatedFmt: (r) => `Обновлено: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `Сброшено к встроенной: ${r.activeTag}`,
+    errorFmt: (m) => `Ошибка: ${m}`,
+    working: "Обработка..."
+  },
+  fr: {
+    local: "Local 127.0.0.1",
+    subtitle: "Décompressez et restaurez des modèles YSM / MXC / CPM / Figura / glTF vers YSM non chiffré, Blockbench ou Blender",
+    drop: "Déposez un fichier <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b> ou <b>.glb</b> ici (ou cliquez)",
+    target: "Cible :",
+    optYsmZip: "YSM non chiffré (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Pack Blender (.zip)",
+    noRestore: "Ignorer la restauration géométrique (ressources brutes)",
+    inspect: "Inspecter", convert: "Convertir", report: "Rapport", download: "Télécharger",
+    pluginTitle: "Plugin Blockbench YSM intégré (ysm-utils, MIT)",
+    pluginNote: "Inclus sous licence MIT (Copyright (c) 2020 tartaric_acid). Mise à jour indépendante sans mettre à jour Kiln.",
+    pluginDl: "Télécharger ysm-utils.js", pluginCheck: "Vérifier la mise à jour", pluginUpdate: "Mettre à jour le plugin", pluginReset: "Réinitialiser",
+    loading: "Chargement...", checking: "Vérification en cours...", updating: "Mise à jour de ysm-utils uniquement...",
+    statusFmt: (s) => `Active : ${s.activeTag} (${s.activeSource}) | Incluse : ${s.bundled ? s.bundled.tag : "aucune"} | Override : ${s.override ? s.override.tag : "aucune"}`,
+    checkFmt: (r) => `Active : ${r.activeTag} (${r.activeSource}) | Dernière : ${r.latestTag} | Mise à jour : ${r.updateAvailable ? "Oui" : "Non"}`,
+    updatedFmt: (r) => `Mis à jour : ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `Réinitialisé : ${r.activeTag}`,
+    errorFmt: (m) => `Erreur : ${m}`,
+    working: "Traitement..."
+  },
+  pt: {
+    local: "Local 127.0.0.1",
+    subtitle: "Descompacte e restaure modelos YSM / MXC / CPM / Figura / glTF para YSM não criptografado, Blockbench ou Blender",
+    drop: "Solte um arquivo <b>.ysm</b>, <b>.mxc</b>, <b>.bbmodel</b>, <b>.cpmmodel</b>, <b>.figura</b> ou <b>.glb</b> aqui (ou clique)",
+    target: "Saída:",
+    optYsmZip: "YSM não criptografado (.zip)",
+    optBbmodel: "Blockbench (.bbmodel)",
+    optBedrock: "Bedrock (.geo.json)",
+    optBlender: "Pacote Blender (.zip)",
+    noRestore: "Pular restauração geométrica (apenas recursos)",
+    inspect: "Inspecionar", convert: "Converter", report: "Relatório", download: "Baixar",
+    pluginTitle: "Plugin Blockbench YSM incluído (ysm-utils, MIT)",
+    pluginNote: "Incluído sob licença MIT (Copyright (c) 2020 tartaric_acid). Atualizável separadamente sem atualizar o Kiln.",
+    pluginDl: "Baixar ysm-utils.js", pluginCheck: "Verificar atualização", pluginUpdate: "Atualizar apenas o plugin", pluginReset: "Restaurar padrão",
+    loading: "Carregando status...", checking: "Verificando upstream...", updating: "Atualizando apenas ysm-utils...",
+    statusFmt: (s) => `Ativa: ${s.activeTag} (${s.activeSource}) | Incluída: ${s.bundled ? s.bundled.tag : "nenhuma"} | Override: ${s.override ? s.override.tag : "nenhuma"}`,
+    checkFmt: (r) => `Ativa: ${r.activeTag} (${r.activeSource}) | Última: ${r.latestTag} | Atualização disponível: ${r.updateAvailable ? "Sim" : "Não"}`,
+    updatedFmt: (r) => `Atualizado: ${r.activeTag} (${r.activeSource})`,
+    resetFmt: (r) => `Restaurado para incluída: ${r.activeTag}`,
+    errorFmt: (m) => `Erro: ${m}`,
+    working: "Processando..."
   }
 };
-let lang = (navigator.language || "").startsWith("zh") ? "zh" : "en";
+
+function detectLang() {
+  const saved = localStorage.getItem("kiln.lang");
+  if (saved && i18n[saved]) return saved;
+  const nav = (navigator.language || "en").toLowerCase().slice(0, 2);
+  return i18n[nav] ? nav : "en";
+}
+
+let lang = detectLang();
 let currentFile = null;
+let lastStatus = null;
 const $ = id => document.getElementById(id);
+
 function applyLang() {
-  const t = i18n[lang];
+  const t = i18n[lang] || i18n.en;
+  document.documentElement.lang = lang;
+  $("langSelect").value = lang;
+  $("localBadge").textContent = t.local;
   $("subtitle").textContent = t.subtitle;
   $("dropText").innerHTML = t.drop;
   $("targetLabel").textContent = t.target;
+  $("optYsmZip").textContent = t.optYsmZip;
+  $("optBbmodel").textContent = t.optBbmodel;
+  $("optBedrock").textContent = t.optBedrock;
+  $("optBlender").textContent = t.optBlender;
   $("noRestoreLabel").textContent = t.noRestore;
   $("infoBtn").textContent = t.inspect;
   $("convertBtn").textContent = t.convert;
@@ -120,29 +301,41 @@ function applyLang() {
   $("pluginCheckBtn").textContent = t.pluginCheck;
   $("pluginUpdateBtn").textContent = t.pluginUpdate;
   $("pluginResetBtn").textContent = t.pluginReset;
-  $("langBtn").textContent = t.langBtn;
+  $("pluginStatus").textContent = lastStatus ? t.statusFmt(lastStatus) : t.loading;
 }
-$("langBtn").onclick = () => { lang = lang === "en" ? "zh" : "en"; applyLang(); };
+
+$("langSelect").onchange = e => {
+  lang = e.target.value;
+  localStorage.setItem("kiln.lang", lang);
+  applyLang();
+};
 applyLang();
 
 async function refreshPluginStatus() {
-  const s = await (await fetch("/api/ysm-utils/status")).json();
-  $("pluginStatus").textContent = `Active: ${s.activeTag} (${s.activeSource}) | Bundled: ${s.bundled ? s.bundled.tag : "none"} | Override: ${s.override ? s.override.tag : "none"}`;
+  try {
+    lastStatus = await (await fetch("/api/ysm-utils/status")).json();
+    $("pluginStatus").textContent = i18n[lang].statusFmt(lastStatus);
+  } catch (err) {
+    $("pluginStatus").textContent = i18n[lang].errorFmt(err.message);
+  }
 }
 refreshPluginStatus();
+
 $("pluginCheckBtn").onclick = async () => {
-  $("pluginStatus").textContent = "Checking upstream...";
+  $("pluginStatus").textContent = i18n[lang].checking;
   const r = await (await fetch("/api/ysm-utils/check")).json();
-  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Active: ${r.activeTag} (${r.activeSource}) | Latest: ${r.latestTag} | Update available: ${r.updateAvailable}`;
+  $("pluginStatus").textContent = r.error ? i18n[lang].errorFmt(r.error) : i18n[lang].checkFmt(r);
 };
 $("pluginUpdateBtn").onclick = async () => {
-  $("pluginStatus").textContent = "Updating ysm-utils only (Kiln unchanged)...";
+  $("pluginStatus").textContent = i18n[lang].updating;
   const r = await (await fetch("/api/ysm-utils/update", { method: "POST" })).json();
-  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Updated: ${r.activeTag} (${r.activeSource})`;
+  if (!r.error) lastStatus = r;
+  $("pluginStatus").textContent = r.error ? i18n[lang].errorFmt(r.error) : i18n[lang].updatedFmt(r);
 };
 $("pluginResetBtn").onclick = async () => {
   const r = await (await fetch("/api/ysm-utils/reset", { method: "POST" })).json();
-  $("pluginStatus").textContent = r.error ? `Error: ${r.error}` : `Reset to bundled: ${r.activeTag}`;
+  if (!r.error) lastStatus = r;
+  $("pluginStatus").textContent = r.error ? i18n[lang].errorFmt(r.error) : i18n[lang].resetFmt(r);
 };
 
 function pickFile(f) {
@@ -159,13 +352,13 @@ $("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("drag")
 
 $("infoBtn").onclick = async () => {
   if (!currentFile) return;
-  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = "...";
+  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = i18n[lang].working;
   const r = await fetch(`/api/info?name=${encodeURIComponent(currentFile.name)}`, { method: "POST", body: currentFile });
   $("output").textContent = await r.text();
 };
 $("convertBtn").onclick = async () => {
   if (!currentFile) return;
-  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = "...";
+  $("resultCard").hidden = false; $("downloadLink").hidden = true; $("output").textContent = i18n[lang].working;
   const url = `/api/convert?name=${encodeURIComponent(currentFile.name)}&target=${encodeURIComponent($("target").value)}&noRestore=${$("noRestore").checked}`;
   const r = await fetch(url, { method: "POST", body: currentFile });
   const data = await r.json();

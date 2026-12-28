@@ -77,11 +77,23 @@ public final class KilnPluginManager {
         if (envHome != null && !envHome.isBlank()) {
             return Path.of(envHome, "plugins", "ysm-utils");
         }
-        String appData = System.getenv("APPDATA");
-        if (appData != null && !appData.isBlank()) {
-            return Path.of(appData, "kiln", "plugins", "ysm-utils");
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String userHome = System.getProperty("user.home", ".");
+        if (os.contains("win")) {
+            String appData = System.getenv("APPDATA");
+            if (appData != null && !appData.isBlank()) {
+                return Path.of(appData, "kiln", "plugins", "ysm-utils");
+            }
+            return Path.of(userHome, "AppData", "Roaming", "kiln", "plugins", "ysm-utils");
         }
-        return Path.of(System.getProperty("user.home", "."), ".local", "share", "kiln", "plugins", "ysm-utils");
+        if (os.contains("mac")) {
+            return Path.of(userHome, "Library", "Application Support", "kiln", "plugins", "ysm-utils");
+        }
+        String xdg = System.getenv("XDG_DATA_HOME");
+        if (xdg != null && !xdg.isBlank()) {
+            return Path.of(xdg, "kiln", "plugins", "ysm-utils");
+        }
+        return Path.of(userHome, ".local", "share", "kiln", "plugins", "ysm-utils");
     }
 
     public static Status status() throws IOException {

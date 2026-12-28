@@ -7,7 +7,11 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -18,7 +22,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build, test, and assemble fat JAR
+      - name: Build, test, and assemble fat JAR (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           cat > /tmp/ci-mirror.init.gradle <<'EOF'
           gradle.allprojects {
@@ -39,13 +45,47 @@ jobs:
           done
           exit 1
 
-      - name: CLI smoke tests
+      - name: Build, test, and assemble fat JAR (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          JAR=$(ls build/libs/kiln-*-all.jar | head -n 1)
-          java -Dfile.encoding=UTF-8 -jar "$JAR" --version --json
-          java -Dfile.encoding=UTF-8 -jar "$JAR" plugin status --json
+          $init = Join-Path $env:RUNNER_TEMP 'ci-mirror.init.gradle'
+          @"
+          gradle.allprojects {
+              repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+                      repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          "@ | Set-Content -Path $init -Encoding UTF8
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ($attempt -eq 1) {
+              .\gradlew.bat --no-daemon --init-script $init clean build
+            } else {
+              Start-Sleep -Seconds ($attempt * 10)
+              .\gradlew.bat --no-daemon clean build
+            }
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+          }
+          exit 1
+
+      - name: CLI smoke tests (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          ./scripts/kiln --version --json
+          ./scripts/kiln plugin status --json
+
+      - name: CLI smoke tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\scripts\kiln.bat --version --json
+          .\scripts\kiln.bat plugin status --json
 
       - name: Upload fat JAR artifact
+        if: runner.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v4
         with:
           name: kiln-all-jar

@@ -69,8 +69,10 @@ public final class KilnBlenderWriter {
         Path[] common = {
                 Path.of("C:\\Program Files\\Blender Foundation"),
                 Path.of("/Applications/Blender.app/Contents/MacOS/Blender"),
+                Path.of("/opt/homebrew/bin/blender"),
                 Path.of("/usr/bin/blender"),
-                Path.of("/usr/local/bin/blender")
+                Path.of("/usr/local/bin/blender"),
+                Path.of("/snap/bin/blender")
         };
         for (Path p : common) {
             if (Files.isExecutable(p) && Files.isRegularFile(p)) return Optional.of(p);

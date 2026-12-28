@@ -563,12 +563,20 @@ public final class KilnService {
         r.lossless = false;
         r.restorePerformed = !noRestore;
         Map<String, byte[]> files = new LinkedHashMap<>();
+        KilnMxcExtractor.Result extra;
         try (AssetContainer container = AssetContainerReader.read(bytes, policy, budget, token)) {
             r.diagnostics.add("mxc-version: " + container.rawVersion() + " schema=" + container.schema());
             List<String> chunkNames = new ArrayList<>();
             for (ChunkInfo ci : container.chunksInOrder()) chunkNames.add(ci.type());
             r.diagnostics.add("mxc-chunks: " + String.join(", ", chunkNames));
+            extra = KilnMxcExtractor.extract(container, policy, budget, token, files);
         }
+        r.diagnostics.addAll(extra.notes());
+        if (!extra.soundPaths().isEmpty()) r.assets.put("sounds", extra.soundPaths().size());
+        if (extra.languages() > 0) r.assets.put("languages", extra.languages());
+        if (extra.pbrMaps() > 0) r.assets.put("pbrMaps", extra.pbrMaps());
+        if (extra.guiImages() > 0) r.assets.put("gui", extra.guiImages());
+        if (extra.avatars() > 0) r.assets.put("avatars", extra.avatars());
         var adapter = new MxcModelAdapter();
         var req = new ImportRequest(
                 new ModelSource(baseName, new ResourceKey(baseName + ".mxc"), k -> new ByteArrayInputStream(bytes)),
@@ -597,6 +605,7 @@ public final class KilnService {
                     }
                 }
             }
+            texPaths.addAll(extra.extraTexPaths());
             if (!texPaths.isEmpty()) r.assets.put("textures", texPaths.size());
 
             // Extract MXC animations, controllers, and archival settings/user_functions metadata
@@ -622,7 +631,7 @@ public final class KilnService {
                 if (scene.animationCount() > 0) r.assets.put("animations", scene.animationCount());
                 if (scene.controllerCount() > 0) r.assets.put("controllers", scene.controllerCount());
 
-                JsonObject mxcMeta = new JsonObject();
+                JsonObject mxcMeta = extra.metadata().deepCopy();
                 if (firstDoc.metadata().get("settings") != null) {
                     mxcMeta.add("settings", KilnJsonBridge.toGson(firstDoc.metadata().get("settings")));
                 }
@@ -660,7 +669,7 @@ public final class KilnService {
                 if (target == KilnOptions.Target.YSM_ZIP || target == KilnOptions.Target.YSM_DIR) {
                     KilnYsmWriter.putUtf8(files, "ysm.json",
                             KilnYsmWriter.buildYsmManifest(KilnBbmodelWriter.sanitizeId(baseName), baseName,
-                                    mainModelPath, null, texPaths, animMap, ctrlPaths, List.of()));
+                                    mainModelPath, null, texPaths, animMap, ctrlPaths, extra.soundPaths()));
                 }
             }
         }
